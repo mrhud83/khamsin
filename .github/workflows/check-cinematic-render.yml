@@ -34,18 +34,18 @@ jobs:
             const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
             const errors = [];
             try {
-              const page = await browser.newPage({ viewport: { width: 1024, height: 576 } });
+              const page = await browser.newPage({ viewport: { width: 832, height: 468 }, hasTouch: true });
               page.on('pageerror', (e) => errors.push(e.message));
-              page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+              page.on('console', (m) => { if (m.type() === 'error' && !m.location().url.endsWith('/favicon.ico')) errors.push(m.text()); });
               page.on('response', (r) => { if (r.status() >= 400 && !r.url().endsWith('/favicon.ico')) errors.push(r.status() + ' ' + r.url()); });
               await page.addInitScript(() => { window.__hold = true; });
               await page.goto('http://127.0.0.1:5173/#debug');
-              await page.waitForFunction(() => window.__ready, { timeout: 240000 });
+              await page.waitForFunction(() => window.__ready, null, { timeout: 120000 });
               const frames = [{view:'cockpit'}, {view:'chase', pos:[-1010,492,3480], yaw:-0.31, lookYaw:-0.5, lookPitch:0.16}];
               fs.mkdirSync('/tmp/khamsin-captures', { recursive:true });
               for (const frame of frames) {
                 const result = await page.evaluate((frame) => {
-                  const url = window.__shot(frame);
+                  const url = window.__shot({ ...frame, frames: 1 });
                   const source = document.querySelector('canvas');
                   const small = document.createElement('canvas');
                   small.width = 32;
@@ -85,11 +85,11 @@ jobs:
       - uses: actions/checkout@v4
       - name: Make captured frames briefly available for visual review
         run: |
-          git switch --orphan codex/khamsin-render-check
+          git switch --orphan codex/khamsin-render-fast
           mkdir captures
           cp /tmp/captures/*.jpg captures/
           git add captures/
           git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -m "Temporary Chromium render review"
-          git push origin HEAD:refs/heads/codex/khamsin-render-check
+          git push origin HEAD:refs/heads/codex/khamsin-render-fast
           sleep 360
-          git push origin --delete codex/khamsin-render-check
+          git push origin --delete codex/khamsin-render-fast
