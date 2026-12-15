@@ -102,7 +102,7 @@ let chaseDist = 26;
 const chaseYaw = { v: 0 };
 const headOff = new THREE.Vector3(), headVel = new THREE.Vector3();
 let fade = 0, fadeT = 1, time = 0, cabinSun = 1, sunVis = 1;
-const cockpitLook = -0.173;
+const cockpitLook = -0.194;
 const tmpV = new THREE.Vector3(), tmpV2 = new THREE.Vector3(), tmpQ = new THREE.Quaternion(), tmpE = new THREE.Euler();
 
 function respawn() { flight.reset(); fade = 0; look.tyaw = look.yaw = 0; }
@@ -128,6 +128,7 @@ async function init() {
 
   acScene = new THREE.Scene(); acScene.environment = envMap; acScene.environmentIntensity = 1.0;
   craft = buildAircraft(renderer, cubeRT.texture, quality);
+  await craft.ready;
   acScene.add(craft.root);
   sunLight = new THREE.DirectionalLight(new THREE.Color(SUN_COLOR.x, SUN_COLOR.y, SUN_COLOR.z).multiplyScalar(1 / 2.7), 2.7 * Math.PI);
   sunLight.castShadow = true; sunLight.shadow.mapSize.set(quality.acShadow, quality.acShadow);
@@ -205,7 +206,7 @@ function render(dt) {
   Object.assign(state, { speed: flight.speed, alt: flight.pos.y, agl: flight.agl, vs: flight.vs, beat: flight.beat, power: flight.power, pitch: flight.pitch, roll: flight.roll, heading: flight.heading, headingDeg: -flight.heading * 180 / Math.PI, x: flight.pos.x, z: flight.pos.z, sweep: flight.sweep, fwd: Math.min(1, flight.fwdSpeed / 60), inPitch: inp.pitch, inRoll: inp.roll, inYaw: inp.yaw, inLift: inp.lift, sun: sunVis, cabinSun, assist: flight.assist, crashed: flight.crashed });
   craft.update(dt, state);
   craft.setInside(view === 'cockpit');
-  acScene.environmentIntensity = view === 'cockpit' ? 0.63 : 0.88;
+  acScene.environmentIntensity = view === 'cockpit' ? 0.45 : 0.87;
   sound.update(state, view === 'cockpit');
   // focus of the near shadow map: ahead of the camera, on the ground
   tmpV.set(0, 0, -1).applyQuaternion(camW.quaternion); tmpV2.copy(camW.position).addScaledVector(tmpV, 150); tmpV2.y = Math.min(tmpV2.y, 220);

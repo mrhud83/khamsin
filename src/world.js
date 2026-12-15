@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { loadTerrain } from './terrain.js';
 import { loadCitadel, HM_HALF, HM_CX, HM_CZ } from './citadel.js';
 
-export const SUN_DIR = new THREE.Vector3(-0.83, 0.37, 0.36).normalize();
+export const SUN_DIR = new THREE.Vector3(-0.76, 0.43, 0.49).normalize();
 export const SUN_COLOR = new THREE.Vector3(1.0, 0.92, 0.79).multiplyScalar(2.7);
 
 const ATMO = /* glsl */`
@@ -18,7 +18,7 @@ vec3 skyBase(vec3 d){
   float h = max(d.y, 0.0);
   vec3 zen = vec3(0.34, 0.45, 0.51);
   vec3 mid = vec3(0.68, 0.73, 0.73);
-  vec3 hor = vec3(1.43, 1.32, 1.09);
+  vec3 hor = vec3(1.49, 1.31, 1.00);
   float t = pow(1.0 - h, 2.4);
   vec3 c = mix(zen, mid, smoothstep(0.0, 0.75, t));
   c = mix(c, hor, pow(t, 2.8));
@@ -34,7 +34,7 @@ vec3 applyFog(vec3 col, vec3 wp){
   float dy = abs(v.y);
   float air = dy > 1.0 ? 1100.0 * (1.0 - exp(-dy/1100.0))/dy : 1.0;
   float basin = dy > 1.0 ? 190.0 * (1.0 - exp(-dy/190.0))/dy : 1.0;
-  float amt = dist * (1.5e-5 + 1.45e-4*exp(-lowY/1100.0)*air + 2.1e-4*exp(-lowY/190.0)*basin);
+  float amt = dist * (1.5e-5 + 1.23e-4*exp(-lowY/1100.0)*air + 1.56e-4*exp(-lowY/190.0)*basin);
   float T = exp(-amt);
   return col*T + fogColor(dir)*(1.0 - T);
 }
@@ -164,7 +164,7 @@ void main(){
   float strike = (vW.y + dot(vW.xz, vec2(0.11, -0.068))) / 57.0;
   float layers = vnoise(vec2(strike, dot(vW.xz, vec2(0.0016, 0.0011))));
   float outcrop = vnoise(vW.xz/680.0 + vW.y*0.0017);
-  vec3 rockCol = mix(vec3(0.89, 0.77, 0.66), vec3(1.17, 1.02, 0.80), smoothstep(0.18, 0.55, band));
+  vec3 rockCol = mix(vec3(0.92, 0.75, 0.56), vec3(1.21, 1.01, 0.73), smoothstep(0.18, 0.55, band));
   vec3 rock = rockCol * pow(max(rl*2.6, 0.0), 1.06) * (0.23 + 0.14*layers + 0.12*outcrop);
   // Mineral beds follow altitude and bow across individual cliff faces.
   float bow = vnoise(vW.xz/190.0);

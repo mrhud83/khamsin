@@ -38,7 +38,7 @@ function std(set, o = {}) {
 }
 
 // painted hull skin: the scanned worn paint with panel seams, rivet lines, dust runs and markings drawn over it
-function hullSkin(baseTex, aniso) {
+function hullSkin(baseTex, aniso, ready) {
   const S = 2048, c = document.createElement('canvas'); c.width = c.height = S;
   const g = c.getContext('2d');
   const tex = new THREE.CanvasTexture(c);
@@ -82,7 +82,8 @@ function hullSkin(baseTex, aniso) {
     g.fillStyle = 'rgba(150,40,26,0.8)'; g.fillRect(1210, 1456, 250, 8);
     tex.needsUpdate = true;
   };
-  if (baseTex.image && baseTex.image.complete) paint(); else { const iv = setInterval(() => { if (baseTex.image && baseTex.image.width) { clearInterval(iv); paint(); } }, 60); g.fillStyle = '#6f675b'; g.fillRect(0, 0, S, S); }
+  g.fillStyle = '#6f675b'; g.fillRect(0, 0, S, S);
+  ready.then(() => { if (baseTex.image?.width) paint(); });
   return tex;
 }
 
@@ -222,7 +223,7 @@ function glassMaterial(envCube, dirt) {
         vec3 dustCol = vec3(0.75, 0.67, 0.54);
         float glare = uSunVis*(0.16*pow(toSun, 4.0) + 1.9*pow(toSun, 46.0) + 25.0*pow(toSun, 520.0));
         vec3 col = refl*fres + cabin*(0.06*uInside);
-        col += dustCol*(film + speck)*(0.085 + 0.1*uSunVis + glare*0.55);
+        col += dustCol*(film + speck)*(0.042 + 0.07*uSunVis + glare*0.42);
         col += vec3(1.0, 0.91, 0.77)*scratches*(0.004 + glare*0.16 + fres*0.028);
         float a = clamp(fres*(1.0 - 0.45*uInside) + film*0.21 + speck*0.24, 0.0, 0.97);
         o = vec4(col, a);
@@ -232,35 +233,37 @@ function glassMaterial(envCube, dirt) {
 
 export function buildAircraft(renderer, envCube, quality) {
   const aniso = Math.min(renderer.capabilities.getMaxAnisotropy(), 8);
-  const loader = new THREE.TextureLoader();
+  const materialLoads = new THREE.LoadingManager();
+  const ready = new Promise((resolve) => { materialLoads.onLoad = resolve; });
+  const loader = new THREE.TextureLoader(materialLoads);
   const S = (n) => loadSet(loader, n, aniso);
   const paintSet = S('Metal012'), dark = S('Metal027'), brushed = S('Metal009'), plastic = S('Plastic006'), lea = S('Leather030'), leaB = S('Leather026'), fab = S('Fabric066'), plate = S('DiamondPlate008C'), rub = S('Rubber004'), quilt = S('MetalPlates006');
   const atlas = buildAtlas();
   const mfd = new Mfd();
-  const skin = hullSkin(paintSet.map, aniso);
+  const skin = hullSkin(paintSet.map, aniso, ready);
 
   const mats = {
     hull: std({ map: skin, normalMap: paintSet.normalMap, roughnessMap: null }, { color: 0xe6dfd2, rough: 0.66, metal: 0.3, uv: 2.4, env: 0.5, ns: 0.8 }),
     hullDark: std(dark, { color: 0x8c8478, rough: 0.8, metal: 0.7, uv: 0.7, env: 0.9 }),
-    frame: std(paintSet, { color: 0x514b41, rough: 0.91, metal: 0.24, uv: 0.45, env: 0.50, ns: 0.31 }),
-    trim: std(brushed, { color: 0x777063, rough: 0.71, metal: 0.81, uv: 0.28, env: 0.74, ns: 0.28 }),
-    steel: std(brushed, { color: 0xa7a39a, rough: 0.82, metal: 0.87, uv: 0.24, env: 0.70, ns: 0.42 }),
-    black: std(plastic, { color: 0xffffff, rough: 0.9, metal: 0.1, uv: 0.35, env: 0.8 }),
-    panel: std(paintSet, { color: 0x514e47, rough: 0.96, metal: 0.17, uv: 0.34, env: 0.41, ns: 0.38 }),
+    frame: std(paintSet, { color: 0x302921, rough: 0.94, metal: 0.13, uv: 0.36, env: 0.31, ns: 0.31 }),
+    trim: std(brushed, { color: 0x50453a, rough: 0.84, metal: 0.49, uv: 0.28, env: 0.43, ns: 0.28 }),
+    steel: std(brushed, { color: 0x786b5a, rough: 0.86, metal: 0.74, uv: 0.24, env: 0.57, ns: 0.42 }),
+    black: std(plastic, { color: 0x6a6256, rough: 0.97, metal: 0.02, uv: 0.23, env: 0.40 }),
+    panel: std(paintSet, { color: 0x393127, rough: 0.96, metal: 0.11, uv: 0.34, env: 0.37, ns: 0.38 }),
     leather: std(lea, { color: 0xb08c64, rough: 1, uv: 0.3, env: 0.7 }),
     leatherB: std(leaB, { color: 0xc5bcad, rough: 1, uv: 0.24, env: 0.49, ns: 0.60 }),
     fabric: std(fab, { color: 0xb0a684, rough: 1, uv: 0.28, env: 0.7 }),
     strap: std(fab, { color: 0x4a4638, rough: 1, uv: 0.12, env: 0.25 }),
     quilt: std(quilt, { color: 0xcfc4a8, rough: 1, metal: 0.15, uv: 0.5, env: 0.7 }),
-    floor: std(plate, { color: 0xb8b2a6, rough: 0.9, metal: 0.6, uv: 0.5, env: 0.7 }),
-    rubber: std(rub, { color: 0xb0aeaa, rough: 1, uv: 0.25, env: 0.6 }),
+    floor: std(plate, { color: 0x6f6352, rough: 0.97, metal: 0.4, uv: 0.5, env: 0.42 }),
+    rubber: std(rub, { color: 0x51483a, rough: 1, uv: 0.25, env: 0.33 }),
     red: std(paintSet, { color: 0xa32418, rough: 0.8, metal: 0.2, uv: 0.4 }),
     brass: std(brushed, { color: 0xb08a44, rough: 0.6, metal: 1, uv: 0.2, env: 1 }),
     sand: std({ map: loader.load('tex/Ground054_c.jpg', (t) => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; }), normalMap: null, roughnessMap: null }, { color: 0xd9c8aa, rough: 1, uv: 0.5, env: 0.6 }),
     atlas: new THREE.MeshStandardMaterial({ map: atlas.tex, emissiveMap: atlas.tex, emissive: 0xffe2b0, emissiveIntensity: 0.22, roughness: 0.6 }),
     lampR: new THREE.MeshStandardMaterial({ color: 0x3a0906, emissive: new THREE.Color(1.0, 0.10, 0.04), emissiveIntensity: 2.6, roughness: 0.4 }),
     lampA: new THREE.MeshStandardMaterial({ color: 0x3a2206, emissive: new THREE.Color(1.0, 0.55, 0.12), emissiveIntensity: 2.2, roughness: 0.4 }),
-    lampG: new THREE.MeshStandardMaterial({ color: 0x0a2a0c, emissive: new THREE.Color(0.25, 1.0, 0.35), emissiveIntensity: 1.6, roughness: 0.4 }),
+    lampG: new THREE.MeshStandardMaterial({ color: 0x0a2a0c, emissive: new THREE.Color(0.44, 0.67, 0.34), emissiveIntensity: 0.93, roughness: 0.4 }),
     lampOff: new THREE.MeshStandardMaterial({ color: 0x2a1512, roughness: 0.35 }),
     exhaust: new THREE.MeshStandardMaterial({ color: 0x0c0b0a, roughness: 0.9, metalness: 0.4 }),
   };
@@ -846,6 +849,6 @@ export function buildAircraft(renderer, envCube, quality) {
     bounce.intensity = 0.055 + 1.12 * s.sun * s.cabinSun;
   }
   function setInside(v) { glassMat.uniforms.uInside.value = v ? 1 : 0; }
-  return { root, body, update, setInside, glassMat, mats, built, phaseRef: () => phase };
+  return { root, body, ready, update, setInside, glassMat, mats, built, phaseRef: () => phase };
 }
 

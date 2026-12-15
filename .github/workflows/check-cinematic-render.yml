@@ -40,8 +40,8 @@ jobs:
               page.on('response', (r) => { if (r.status() >= 400 && !r.url().endsWith('/favicon.ico')) errors.push(r.status() + ' ' + r.url()); });
               await page.addInitScript(() => { window.__hold = true; });
               await page.goto('http://127.0.0.1:5173/#debug');
-              await page.waitForFunction(() => window.__ready, null, { timeout: 120000 });
-              const frames = [{view:'cockpit'}, {view:'chase', pos:[-1010,492,3480], yaw:-0.31, lookYaw:-0.5, lookPitch:0.16}];
+              await page.waitForFunction(() => window.__ready, null, { timeout: 150000 });
+              const frames = [{view:'cockpit'}, {view:'chase', pos:[-1130,490,3470], yaw:-0.36, lookYaw:-0.5, lookPitch:0.16}];
               fs.mkdirSync('/tmp/khamsin-captures', { recursive:true });
               for (const frame of frames) {
                 const result = await page.evaluate((frame) => {
@@ -85,11 +85,11 @@ jobs:
       - uses: actions/checkout@v4
       - name: Make captured frames briefly available for visual review
         run: |
-          git switch --orphan codex/khamsin-render-fast
+          git switch --orphan codex/khamsin-render-final
           mkdir captures
           cp /tmp/captures/*.jpg captures/
           git add captures/
           git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -m "Temporary Chromium render review"
-          git push origin HEAD:refs/heads/codex/khamsin-render-fast
+          git push origin HEAD:refs/heads/codex/khamsin-render-final
           sleep 360
-          git push origin --delete codex/khamsin-render-fast
+          git push origin --delete codex/khamsin-render-final

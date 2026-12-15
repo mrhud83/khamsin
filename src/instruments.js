@@ -114,7 +114,7 @@ export class Mfd {
     this.c = document.createElement('canvas'); this.c.width = 384; this.c.height = 216;
     this.g = this.c.getContext('2d');
     this.tex = new THREE.CanvasTexture(this.c); this.tex.colorSpace = THREE.SRGBColorSpace;
-    this.t = 0;
+    this.t = 0.12;
   }
   update(dt, s) {
     this.t += dt; if (this.t < 0.12) return; this.t = 0;
@@ -182,3 +182,4 @@ export function buildGlassDirt() {
 }
 
 Mfd.solids = [];
+
