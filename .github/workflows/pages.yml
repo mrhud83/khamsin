@@ -2,7 +2,7 @@ name: Deploy Khamsin to GitHub Pages
 
 on:
   push:
-    branches: [main, codex/cinematic-flight]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
