@@ -4,6 +4,17 @@ import * as THREE from 'three';
 // real recessed openings, galleries and stairs, with path-traced sky light and sun bounce stored per vertex.
 export const HM_HALF = 3300, HM_CX = 600, HM_CZ = 0, HM_RES = 2048;
 
+// Lower the podium and spread the apparent slope of the upper keep. Apply the profile
+// before chunking and before building the height map so roofs and collision agree.
+function terraceHeight(y) {
+  const podium = 40, lowerKeep = 170, crest = 744;
+  if (y <= 0) return y;
+  if (y <= podium) return y * 0.45;
+  if (y <= lowerKeep) return 18 + (y - podium) * 0.85;
+  if (y <= crest) return 128.5 + (y - lowerKeep) * 0.56;
+  return 449.94 + (y - crest) * 0.025;
+}
+
 export async function loadCitadel(renderer, terrain) {
   const meta = await (await fetch('data/citadel.json')).json();
   // the mesh travels as bytes packed into a lossless image
@@ -24,6 +35,7 @@ export async function loadCitadel(renderer, terrain) {
   const quads = new Uint32Array(buf, o, nq * 4);
   const pos = new Float32Array(nv * 3), ps = meta.posScale, pc = meta.posCentre;
   for (let i = 0; i < nv; i++) for (let a = 0; a < 3; a++) pos[i * 3 + a] = (p16[i * 3 + a] / 32767) * ps[a] + pc[a];
+  for (let i = 1; i < pos.length; i += 3) pos[i] = terraceHeight(pos[i]);
   const idx = new Uint32Array(nq * 6);
   for (let i = 0, k = 0; i < nq; i++) { const a = quads[i * 4], b = quads[i * 4 + 1], c = quads[i * 4 + 2], d = quads[i * 4 + 3]; idx[k++] = a; idx[k++] = b; idx[k++] = c; idx[k++] = a; idx[k++] = c; idx[k++] = d; }
   const geometry = new THREE.BufferGeometry();
@@ -80,5 +92,6 @@ export async function loadCitadel(renderer, terrain) {
     // the higher of the surrounding cells: walls are vertical, never a ramp
     return Math.max(hm[q], hm[q + 1], hm[q + HM_RES], hm[q + HM_RES + 1]);
   };
-  return { geometry, chunks, heightTex, sampleHM, beacons: meta.beacons.map((b) => new THREE.Vector3(b[0], b[1], b[2])), solids: meta.solids, triCount: nq * 2, aScale: meta.aScale };
+  return { geometry, chunks, heightTex, sampleHM, beacons: meta.beacons.map((b) => new THREE.Vector3(b[0], terraceHeight(b[1]), b[2])), solids: meta.solids, triCount: nq * 2, aScale: meta.aScale };
 }
+

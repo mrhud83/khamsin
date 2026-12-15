@@ -3,7 +3,7 @@ import { loadTerrain } from './terrain.js';
 import { loadCitadel, HM_HALF, HM_CX, HM_CZ } from './citadel.js';
 
 export const SUN_DIR = new THREE.Vector3(-0.83, 0.37, 0.36).normalize();
-export const SUN_COLOR = new THREE.Vector3(1.0, 0.86, 0.66).multiplyScalar(2.7);
+export const SUN_COLOR = new THREE.Vector3(1.0, 0.92, 0.79).multiplyScalar(2.7);
 
 const ATMO = /* glsl */`
 uniform vec3 uSunDir;
@@ -16,9 +16,9 @@ float vnoise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
 vec3 skyBase(vec3 d){
   float mu = max(dot(d, uSunDir), 0.0);
   float h = max(d.y, 0.0);
-  vec3 zen = vec3(0.17, 0.25, 0.37);
-  vec3 mid = vec3(0.42, 0.47, 0.51);
-  vec3 hor = vec3(0.88, 0.77, 0.62);
+  vec3 zen = vec3(0.22, 0.31, 0.38);
+  vec3 mid = vec3(0.44, 0.54, 0.58);
+  vec3 hor = vec3(0.84, 0.80, 0.69);
   float t = pow(1.0 - h, 3.2);
   vec3 c = mix(zen, mid, smoothstep(0.0, 0.75, t));
   c = mix(c, hor, pow(t, 4.0));
@@ -27,10 +27,14 @@ vec3 skyBase(vec3 d){
 }
 vec3 fogColor(vec3 d){ return skyBase(normalize(vec3(d.x, max(d.y, 0.0)*0.12, d.z))) * 0.94; }
 vec3 applyFog(vec3 col, vec3 wp){
-  vec3 v = wp - cameraPosition; float dist = length(v); vec3 dir = v/dist;
-  const float b = 1.0/1250.0;
-  float vy = abs(v.y) < 1.0 ? 1.0 : v.y;
-  float amt = 1.15e-4 * exp(-cameraPosition.y*b) * (1.0 - exp(-vy*b))/(vy*b) * dist + 6.0e-6*dist;
+  vec3 v = wp - cameraPosition; float dist = max(length(v), 1e-3); vec3 dir = v/dist;
+  // Integrate the aerosol along the sightline. Thin suspended dust is densest
+  // near the basin floor, and distant ridgelines recede into blue-grey air.
+  float lowY = max(0.0, min(cameraPosition.y, wp.y));
+  float dy = abs(v.y);
+  float air = dy > 1.0 ? 660.0 * (1.0 - exp(-dy/660.0))/dy : 1.0;
+  float basin = dy > 1.0 ? 74.0 * (1.0 - exp(-dy/74.0))/dy : 1.0;
+  float amt = dist * (9.0e-6 + 9.2e-5*exp(-lowY/660.0)*air + 5.7e-5*exp(-lowY/74.0)*basin);
   float T = exp(-amt);
   return col*T + fogColor(dir)*(1.0 - T);
 }
@@ -152,20 +156,24 @@ void main(){
   vec3 rA = triC(uRockC, vW/41.0, w), rB = triC(uRockC, vW/397.0 + 0.37, w), rD = triC(uRock2C, vW/9.0, w);
   float rl = dot(mix(rA, rD*1.25, nearK*0.5), vec3(0.34)) * (0.45 + 1.5*dot(rB, vec3(0.34)));
   float band = texture(uRockC, vec2(vW.y/260.0 + 0.02*sin(vW.x/900.0), (vW.x + vW.z)/5200.0)).g;
-  vec3 rockCol = mix(vec3(1.12, 0.74, 0.50), vec3(1.25, 1.02, 0.78), smoothstep(0.18, 0.5, band));
-  vec3 rock = rockCol * pow(rl*2.6, 1.35) * 0.34;
+  // Inclined bedding and broad unwrapped changes across entire mountain faces.
+  float strike = (vW.y + dot(vW.xz, vec2(0.11, -0.068))) / 57.0;
+  float layers = vnoise(vec2(strike, dot(vW.xz, vec2(0.0016, 0.0011))));
+  float outcrop = vnoise(vW.xz/680.0 + vW.y*0.0017);
+  vec3 rockCol = mix(vec3(0.89, 0.77, 0.66), vec3(1.15, 1.04, 0.88), smoothstep(0.18, 0.55, band));
+  vec3 rock = rockCol * pow(max(rl*2.6, 0.0), 1.12) * (0.22 + 0.12*layers + 0.14*outcrop);
   // sand: scanned, at three scales
   vec3 sA = texture(uSandC, vW.xz/7.0).rgb, sB = texture(uSandC, vW.xz/83.0 + 0.21).rgb, sC = texture(uSandC, vW.xz/1100.0 + 0.6).rgb;
-  vec3 sand = mix(sB, sA, nearK*0.6) * (0.62 + 0.9*dot(sC, vec3(0.34))) * vec3(1.22, 0.98, 0.76);
-  float rockAmt = smoothstep(0.07, 0.22, slope + (rl - 0.3)*0.5 + (dot(sC,vec3(0.33))-0.5)*0.15);
+  vec3 sand = mix(sB, sA, nearK*0.6) * (0.62 + 0.9*dot(sC, vec3(0.34))) * vec3(1.15, 1.06, 0.91);
+  float rockAmt = smoothstep(0.04, 0.25, slope + (rl - 0.3)*0.35 + (outcrop - 0.5)*0.18);
   rockAmt *= smoothstep(8.0, 60.0, vW.y + 40.0*(rl-0.3));
   rockAmt *= 1.0 - 0.8*smoothstep(0.45, 0.95, tn.b + (rl - 0.3)*0.6);
   vec3 alb = mix(sand, rock, rockAmt);
-  float packed = (1.0 - smoothstep(1500.0, 2300.0, length(vW.xz*vec2(1.0, 1.05)))) * (0.55 + 0.45*dot(sC, vec3(0.34)));
-  alb *= mix(1.0, 0.86, packed);
+  float compactedSand = (1.0 - smoothstep(1500.0, 2300.0, length(vW.xz*vec2(1.0, 1.05)))) * (0.55 + 0.45*dot(sC, vec3(0.34)));
+  alb *= mix(1.0, 0.86, compactedSand);
   // normals
-  vec3 nBig = triN(uRockN, vW/397.0 + 0.37, Ng, w, 2.6);
-  vec3 nRock = triN(uRockN, vW/41.0, nBig, w, 1.6);
+  vec3 nBig = triN(uRockN, vW/397.0 + 0.37, Ng, w, 1.28);
+  vec3 nRock = triN(uRockN, vW/41.0, nBig, w, 1.25);
   vec3 nRock2 = triN(uRockN, vW/9.0, Ng, w, 1.0);
   nRock = normalize(mix(nRock, nRock2, nearK*0.5));
   vec3 ts = texture(uSandN, vW.xz/7.0).xyz*2.0-1.0;
@@ -201,15 +209,16 @@ void main(){
   float isTown = step(2.5, type) * step(type, 3.5);
   float isFin = step(1.5, type) * step(type, 2.5);
   float isPave = step(6.5, type);
-  vec3 base = triC(uConC, vW/7.3, w);
-  vec3 base2 = triC(uConC, vW/1.9, w);
+  vec3 face = vW / 7.3;
+  vec3 base = triC(uConC, face, w);
+  vec3 base2 = triC(uConC, face.zxy * vec3(0.91, 1.17, 1.05) + 0.43, w.zxy);
   vec3 macro = triC(uConM, vW/97.0, w);
   vec3 macro2 = triC(uConM, vW/431.0 + 0.3, w);
   float m1 = dot(macro, vec3(0.33)), m2 = dot(macro2, vec3(0.33));
   float nearK = 1.0 - smoothstep(60.0, 320.0, dist);
-  vec3 alb = mix(base, base*base2*2.6, nearK*0.6) * (0.52 + 1.0*m1) * (0.74 + 0.55*m2);
-  alb *= mix(vec3(1.10, 0.93, 0.74), vec3(1.12, 0.98, 0.80), isTown) * (0.84 + 0.30*rnd);
-  alb *= mix(1.0, 0.72, isFin);
+  vec3 alb = mix(base, base2, 0.38) * (0.69 + 0.88*m1) * (0.76 + 0.49*m2);
+  alb *= mix(vec3(1.18, 1.10, 0.94), vec3(1.03, 0.96, 0.84), isTown) * (0.88 + 0.23*rnd);
+  alb *= mix(1.0, 0.91, isFin);
   // baked light: sky (with its interreflections) and sunlight bounced off sand and stone
   vec3 A = vA * uAScale, B = vB * vB;
   float open = clamp(dot(A, vec3(0.3, 0.5, 0.2)), 0.0, 1.0);
@@ -221,21 +230,28 @@ void main(){
   float ch = isTown > 0.5 ? 1.6 : 3.6; float cw = isTown > 0.5 ? 3.1 : 8.0 + 9.0*hash11(floor(y/3.6) + 3.0);
   vec2 st = mix(vec2(u/cw + hash11(floor(y/ch))*7.0, y/ch), vW.xz/mix(vec2(6.5), vec2(3.2, 3.2), isPave), isRoof);
   vec2 cid = floor(st), cf = fract(st);
-  float joint = max(lineAA(cf.x, 0.009), lineAA(cf.y, 0.018)) * lodFar;
+  float joint = max(lineAA(cf.x, 0.009)*(0.16 + isTown*0.56), lineAA(cf.y, 0.013)) * lodFar;
+  joint *= mix(0.32, 1.0, isRoof) * (1.0 - 0.78*isFin);
   float stone = hash21(cid + rnd*31.0);
   float jn = 1.0 - smoothstep(200.0, 800.0, dist);
-  alb *= 0.94 + 0.12*stone*lodFar;
-  alb *= 1.0 - 0.22*joint*jn;
+  alb *= 0.97 + 0.065*stone*lodFar;
+  alb *= 1.0 - 0.17*joint*jn;
+  // Chalky surface loss spreads in irregular patches across the large slabs.
+  float mineral = vnoise(vec2(u/21.0, y/14.0)) * 0.66 + m1*0.34;
+  float patina = smoothstep(0.43, 0.68, mineral + (base2.r - 0.5)*0.19);
+  alb = mix(alb, alb*0.42 + vec3(0.30, 0.285, 0.247), patina*(0.52 - isTown*0.23)*(1.0 - isFin*0.62));
   // grime: dark runs down the walls, heaviest where the sky is hidden
   float sn = texture(uConM, vec2(u/19.0, y/310.0 + rnd)).r;
   float sn2 = texture(uConM, vec2(u/3.7, y/120.0)).g;
   float sn3 = texture(uConM, vec2(u/61.0, y/900.0 + 0.4)).b;
-  float streak = smoothstep(0.40, 0.72, sn*0.7 + sn2*0.4) * (0.35 + 0.65*smoothstep(0.75, 0.2, open)) * (1.0 - isRoof);
-  alb *= mix(vec3(1.0), vec3(0.60, 0.57, 0.56), streak*0.8);
+  float streak = smoothstep(0.40, 0.72, sn*0.7 + sn2*0.4) * (0.35 + 0.65*(1.0 - smoothstep(0.2, 0.75, open))) * (1.0 - isRoof);
+  alb *= mix(vec3(1.0), vec3(0.68, 0.65, 0.61), streak*0.72);
   alb *= mix(1.0, 0.80, smoothstep(0.45, 0.75, sn3) * (1.0 - isRoof));
   // wind-blown sand: drifts on roofs, banked against the foot of walls, settled in sheltered corners
-  vec3 sandC = texture(uSandC, vW.xz/6.0).rgb * vec3(1.22, 0.98, 0.76) * 0.95;
-  float drift = smoothstep(0.46, 0.70, m1*0.6 + texture(uConM, vW.xz/37.0).b*0.6 + 0.25*smoothstep(0.8, 0.35, open));
+  vec3 sandC = texture(uSandC, vW.xz/6.0).rgb * vec3(1.15, 1.06, 0.91) * 0.95;
+  vec2 wind = vec2(dot(vW.xz, vec2(0.91, 0.42)), dot(vW.xz, vec2(-0.42, 0.91)));
+  float sandBank = vnoise(wind/vec2(73.0, 22.0) + m1*0.6);
+  float drift = smoothstep(0.39, 0.72, sandBank*0.67 + m1*0.28 + 0.27*(1.0 - smoothstep(0.35, 0.8, open)));
   vec2 outw = normalize(Ng.xz + vec2(1e-4));
   float hg = min(hmAt(vW.xz + outw*5.0), hmAt(vW.xz + outw*10.0));
   float above = y - hg;
@@ -258,8 +274,8 @@ void main(){
     alb = mix(alb, sandC*0.7, 0.25*sn2);
   }
   if (type > 5.5 && type < 6.5) alb = vec3(0.016, 0.014, 0.012);
-  vec3 N = triN(uConN, vW/7.3, Ng, w, 1.5*(1.0 - sandAmt*0.7));
-  N = normalize(mix(N, triN(uConN, vW/1.9, Ng, w, 1.0), nearK*0.5));
+  vec3 N = triN(uConN, face, Ng, w, 0.9*(1.0 - sandAmt*0.7));
+  N = normalize(mix(N, triN(uConN, vW/1.9, Ng, w, 0.62), nearK*0.42*(1.0-sandAmt)));
   float ndl = max(dot(N, uSunDir), 0.0) * smoothstep(-0.02, 0.06, dot(Ng, uSunDir));
   float sh = citadelShadow(vW, Ng) * craftShadow(vW);
   vec3 amb = A * vec3(0.66, 0.70, 0.76) * 0.78 + B * SUN_COL * 1.15;
@@ -454,3 +470,4 @@ export async function buildWorld(renderer, quality, progress) {
 }
 
 export { ATMO };
+

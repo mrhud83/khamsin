@@ -123,14 +123,71 @@ function bakeContactShade(built) {
   bg.dispose();
 }
 
+// Keep the scan's microstructure and vary wear at the scale of the actual assembly.
+function finishCabinMaterial(material, exposedMetal, dustRetention) {
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uExposedMetal = { value: exposedMetal };
+    shader.uniforms.uDustRetention = { value: dustRetention };
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vCabinPosition;\nvarying vec3 vCabinNormal;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCabinPosition = position;\nvCabinNormal = normal;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+        varying vec3 vCabinPosition;
+        varying vec3 vCabinNormal;
+        uniform float uExposedMetal, uDustRetention;
+
+        float cabinHash(vec3 p) {
+          p = fract(p*0.1031 + 0.13);
+          p += dot(p, p.yzx + 33.33);
+          return fract((p.x + p.y)*p.z);
+        }
+        float cabinNoise(vec3 p) {
+          vec3 i = floor(p), f = fract(p);
+          f = f*f*(3.0 - 2.0*f);
+          vec4 a = vec4(cabinHash(i), cabinHash(i + vec3(1,0,0)), cabinHash(i + vec3(0,1,0)), cabinHash(i + vec3(1,1,0)));
+          vec4 b = vec4(cabinHash(i + vec3(0,0,1)), cabinHash(i + vec3(1,0,1)), cabinHash(i + vec3(0,1,1)), cabinHash(i + vec3(1,1,1)));
+          vec4 s = mix(a,b,f.z);
+          return mix(mix(s.x,s.y,f.x),mix(s.z,s.w,f.x),f.y);
+        }
+      `)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        vec3 p = vCabinPosition;
+        float broadWear = cabinNoise(p*7.0);
+        float grain = cabinNoise(p*117.0);
+        float up = smoothstep(0.15, 0.85, normalize(vCabinNormal).y);
+        float ledge = up*(1.0 - smoothstep(0.22, 0.78, p.y));
+        float seam = (1.0 - smoothstep(0.44, 0.83, vColor.r));
+        float dust = uDustRetention*clamp(ledge*0.68 + seam*0.32, 0.0, 1.0)
+          * smoothstep(0.31, 0.77, broadWear*0.58 + grain*0.42);
+        // Rubbed shoulders and console faces carry thinner, smoother paint.
+        float contact = max(1.0 - smoothstep(0.06, 0.26, abs(p.y - 0.72)), 0.20*up);
+        float exposed = uExposedMetal * contact * smoothstep(0.59, 0.83, grain*0.72 + broadWear*0.28);
+        diffuseColor.rgb *= 0.83 + 0.31*broadWear;
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.26, 0.21, 0.15), dust);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.30, 0.265, 0.22), exposed);
+        roughnessFactor = clamp(mix(mix(roughnessFactor, 0.93, dust), 0.26, exposed), 0.21, 1.0);
+      `)
+      .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
+        metalnessFactor = mix(metalnessFactor*(1.0 - dust), 0.88, exposed);
+      `);
+  };
+}
+
 function glassMaterial(envCube, dirt) {
   return new THREE.ShaderMaterial({
     glslVersion: THREE.GLSL3, transparent: true, depthWrite: false, side: THREE.DoubleSide,
     blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
     uniforms: { uEnv: { value: envCube }, uDirt: { value: dirt }, uSunDir: { value: SUN_DIR }, uSunVis: { value: 1 }, uInside: { value: 1 }, uGlow: { value: 0.5 } },
-    vertexShader: `out vec3 vW; out vec3 vN; out vec2 vUv; out vec3 vL;
-      void main(){ vec4 w = modelMatrix*vec4(position,1.0); vW = w.xyz; vL = position; vN = normalize(mat3(modelMatrix)*normal); vUv = uv; gl_Position = projectionMatrix*viewMatrix*w; }`,
-    fragmentShader: `precision highp float; in vec3 vW; in vec3 vN; in vec2 vUv; in vec3 vL; out vec4 o;
+    vertexShader: `out vec3 vW; out vec3 vN; out vec2 vUv; out vec3 vL; out vec3 vEye; out vec3 vLocalNormal;
+      void main(){
+        vec4 w = modelMatrix*vec4(position,1.0);
+        vW = w.xyz; vL = position; vLocalNormal = normal;
+        vN = normalize(mat3(modelMatrix)*normal);
+        vEye = transpose(mat3(modelMatrix))*(cameraPosition - modelMatrix[3].xyz);
+        vUv = uv; gl_Position = projectionMatrix*viewMatrix*w;
+      }`,
+    fragmentShader: `precision highp float; in vec3 vW; in vec3 vN; in vec2 vUv; in vec3 vL; in vec3 vEye; in vec3 vLocalNormal; out vec4 o;
       uniform samplerCube uEnv; uniform sampler2D uDirt; uniform vec3 uSunDir; uniform float uSunVis, uInside, uGlow;
       void main(){
         vec3 V = normalize(cameraPosition - vW); vec3 N = normalize(vN); if (dot(N, V) < 0.0) N = -N;
@@ -138,24 +195,36 @@ function glassMaterial(envCube, dirt) {
         float fres = 0.04 + 0.96*pow(1.0 - ndv, 5.0);
         vec3 R = reflect(-V, N);
         vec3 env = texture(uEnv, R).rgb;
-        // seen from inside, the pane mirrors the dim cabin, not the sky
-        vec3 refl = mix(env, vec3(0.035, 0.03, 0.026) + vec3(1.0, 0.55, 0.2)*0.02*uGlow, uInside*0.92);
-        // dirt lives in pane space so it stays put on the glass
-        vec3 ax = abs(N); vec2 duv = ax.x > ax.y && ax.x > ax.z ? vL.zy : (ax.y > ax.z ? vL.xz : vL.xy);
-        vec3 d1 = texture(uDirt, duv*0.9).rgb, d2 = texture(uDirt, duv*2.7 + 0.31).rgb;
+        // Trace the reflected view ray back toward the instrument binnacle.
+        vec3 localN = normalize(vLocalNormal);
+        vec3 reflected = reflect(normalize(vL - vEye), localN);
+        float depth = (-1.05 - vL.z)/max(reflected.z, 0.001);
+        vec2 panel = (vL + reflected*depth).xy - vec2(0.0, 0.80);
+        float panelMask = step(0.01, reflected.z)*step(0.005, depth)
+          *(1.0 - smoothstep(0.16, 0.24, abs(panel.x)))
+          *(1.0 - smoothstep(0.06, 0.12, abs(panel.y)));
+        vec2 dial = vec2(abs(panel.x) - 0.09, panel.y - 0.031);
+        float dialHalo = exp(-dot(dial, dial)*1320.0) * panelMask;
+        vec3 cabin = vec3(0.018, 0.016, 0.013)
+          + panelMask*vec3(0.023, 0.020, 0.016)
+          + vec3(0.42, 0.24, 0.105)*dialHalo*uGlow;
+        vec3 refl = mix(env, cabin, uInside*0.96);
+        // Stable projection in the aircraft frame avoids sliding dirt on turns.
+        vec3 ax = abs(localN);
+        vec2 duv = ax.x > ax.y && ax.x > ax.z ? vL.zy : (ax.y > ax.z ? vL.xz : vL.xy);
+        vec3 d1 = texture(uDirt, duv*0.85).rgb, d2 = texture(uDirt, duv*2.7 + 0.31).rgb;
         float edge = min(min(vUv.x, 1.0 - vUv.x), min(vUv.y, 1.0 - vUv.y));
-        float film = d1.r*0.55 + d2.r*0.25 + 0.5*smoothstep(0.16, 0.0, edge + d1.r*0.08) + 0.35*smoothstep(0.35, 0.0, vUv.y)*d2.r;
-        float scr = d2.g*0.7 + d1.g*0.5;
-        float speck = smoothstep(0.5, 0.9, d1.b)*0.35;
+        float seal = 1.0 - smoothstep(0.005, 0.092, edge + d1.r*0.045);
+        float film = d1.r*0.21 + d2.r*0.12 + 0.48*seal;
+        float scratches = (d2.g*0.55 + d1.g*0.35);
+        float speck = smoothstep(0.48, 0.87, d1.b)*0.16;
         float toSun = max(dot(-V, uSunDir), 0.0);
-        float lit = max(dot(N, uSunDir)*0.5 + 0.5, 0.0);
-        vec3 dustCol = vec3(0.80, 0.66, 0.48);
-        float glare = uSunVis*(0.5*pow(toSun, 3.0) + 5.0*pow(toSun, 22.0) + 60.0*pow(toSun, 300.0));
-        vec3 col = refl*fres;
-        col += dustCol*film*(0.10 + uSunVis*0.22*lit + glare*0.55);
-        col += vec3(1.0, 0.9, 0.75)*scr*(0.008 + glare*0.22);
-        col += dustCol*speck*(0.05 + 0.3*uSunVis*lit + glare);
-        float a = clamp(fres*(1.0 - 0.3*uInside) + film*0.36 + speck*0.5 + 0.05, 0.0, 0.96);
+        vec3 dustCol = vec3(0.75, 0.67, 0.54);
+        float glare = uSunVis*(0.16*pow(toSun, 4.0) + 1.9*pow(toSun, 46.0) + 25.0*pow(toSun, 520.0));
+        vec3 col = refl*fres + cabin*(0.06*uInside);
+        col += dustCol*(film + speck)*(0.085 + 0.1*uSunVis + glare*0.55);
+        col += vec3(1.0, 0.91, 0.77)*scratches*(0.004 + glare*0.16 + fres*0.028);
+        float a = clamp(fres*(1.0 - 0.45*uInside) + film*0.21 + speck*0.24, 0.0, 0.97);
         o = vec4(col, a);
       }`,
   });
@@ -173,12 +242,12 @@ export function buildAircraft(renderer, envCube, quality) {
   const mats = {
     hull: std({ map: skin, normalMap: paintSet.normalMap, roughnessMap: null }, { color: 0xe6dfd2, rough: 0.66, metal: 0.3, uv: 2.4, env: 0.5, ns: 0.8 }),
     hullDark: std(dark, { color: 0x8c8478, rough: 0.8, metal: 0.7, uv: 0.7, env: 0.9 }),
-    frame: std({ map: paintSet.map, normalMap: paintSet.normalMap, roughnessMap: null }, { color: 0x2b2a26, rough: 0.62, metal: 0.45, uv: 0.45, env: 0.6 }),
-    steel: std(brushed, { color: 0xb9b4aa, rough: 0.75, metal: 0.95, uv: 0.3, env: 0.8 }),
+    frame: std(paintSet, { color: 0x5d5950, rough: 0.91, metal: 0.26, uv: 0.45, env: 0.42, ns: 0.42 }),
+    steel: std(brushed, { color: 0xa7a39a, rough: 0.82, metal: 0.87, uv: 0.24, env: 0.70, ns: 0.42 }),
     black: std(plastic, { color: 0xffffff, rough: 0.9, metal: 0.1, uv: 0.35, env: 0.8 }),
-    panel: std({ map: paintSet.map, normalMap: paintSet.normalMap, roughnessMap: null }, { color: 0x2e2d28, rough: 0.7, metal: 0.35, uv: 0.4, env: 0.6 }),
+    panel: std(paintSet, { color: 0x514e47, rough: 0.96, metal: 0.17, uv: 0.34, env: 0.41, ns: 0.38 }),
     leather: std(lea, { color: 0xb08c64, rough: 1, uv: 0.3, env: 0.7 }),
-    leatherB: std(leaB, { color: 0xffffff, rough: 1, uv: 0.3, env: 0.8 }),
+    leatherB: std(leaB, { color: 0xc5bcad, rough: 1, uv: 0.24, env: 0.49, ns: 0.60 }),
     fabric: std(fab, { color: 0xb0a684, rough: 1, uv: 0.28, env: 0.7 }),
     strap: std(fab, { color: 0x4a4638, rough: 1, uv: 0.12, env: 0.25 }),
     quilt: std(quilt, { color: 0xcfc4a8, rough: 1, metal: 0.15, uv: 0.5, env: 0.7 }),
@@ -365,8 +434,15 @@ export function buildAircraft(renderer, envCube, quality) {
   kit.with(panelM, () => {
     kit.box('panel', 0.60, 0.33, 0.15, 0, 0, 0, 0, 0, 0, 0.015);
     kit.box('black', 0.57, 0.30, 0.012, 0, 0, 0.078, 0, 0, 0, 0.004);
-    // glare hood
-    kit.box('leatherB', 0.64, 0.028, 0.27, 0, 0.176, 0.045, 0.10, 0, 0, 0.012);
+    // A rolled lip, binding and tied-down duct behind the instrument hood.
+    kit.box('leatherB', 0.64, 0.032, 0.29, 0, 0.175, 0.045, 0.10, 0, 0, 0.014);
+    kit.tube('rubber', [v3(-0.313, 0.154, 0.172), v3(-0.286, 0.172, 0.193),
+      v3(0, 0.176, 0.198), v3(0.286, 0.172, 0.193), v3(0.313, 0.154, 0.172)], 0.008, 8, 24);
+    for (const side of [-1, 1]) {
+      kit.tube('rubber', [v3(side*0.28, 0.127, -0.065), v3(side*0.36, 0.103, -0.120),
+        v3(side*0.49, 0.02, -0.220), v3(side*0.53, -0.23, -0.286)], 0.017, 8, 20);
+      kit.box('steel', 0.059, 0.014, 0.026, side*0.475, 0.040, -0.202, -0.35, side*0.32, 0, 0.003);
+    }
     kit.box('leatherB', 0.028, 0.2, 0.2, -0.312, 0.08, 0.07, 0, 0, 0.05, 0.012); kit.box('leatherB', 0.028, 0.2, 0.2, 0.312, 0.08, 0.07, 0, 0, -0.05, 0.012);
     for (const [x, y] of [[-0.275, 0.14], [0.275, 0.14], [-0.275, -0.14], [0.275, -0.14], [0, 0.142], [0, -0.142]]) kit.cyl('steel', 0.006, 0.006, 0.006, x, y, 0.086, Math.PI / 2, 0, 0, 6);
     const gauge = (key, u, v, r) => {
@@ -590,6 +666,10 @@ export function buildAircraft(renderer, envCube, quality) {
 
   const built = kit.build(mats, body);
   bakeContactShade(built);
+  for (const [name, wear, dust] of [
+    ['frame', 0.37, 0.33], ['panel', 0.24, 0.37], ['steel', 0.15, 0.22],
+    ['black', 0.0, 0.23], ['floor', 0.10, 0.62], ['leatherB', 0.0, 0.16],
+  ]) finishCabinMaterial(built[name].material, wear, dust);
 
   // glass panes as one mesh
   {
@@ -680,8 +760,10 @@ export function buildAircraft(renderer, envCube, quality) {
   });
 
   // cabin fill light: sun bounced off the floor and lap, warm; and the panel's own glow
-  const bounce = new THREE.PointLight(0xffc890, 0, 4.5, 1.6); bounce.position.set(0, 0.55, -0.7); body.add(bounce);
-  const glow = new THREE.PointLight(0xff9a48, 0.05, 1.2, 2); glow.position.set(0, 0.86, -0.82); body.add(glow);
+  const bounce = new THREE.PointLight(0xe8d0ad, 0, 3.6, 2);
+  bounce.position.set(0, 0.34, -1.23); body.add(bounce);
+  const glow = new THREE.PointLight(0xffac63, 0.025, 0.72, 2);
+  glow.position.set(0, 0.82, -0.92); body.add(glow);
 
   let phase = 0;
   const qa = new THREE.Quaternion(), ea = new THREE.Euler();
@@ -720,8 +802,9 @@ export function buildAircraft(renderer, envCube, quality) {
     pedals[0].rotation.x = s.inYaw * 0.2; pedals[1].rotation.x = -s.inYaw * 0.2;
     // lighting response
     glassMat.uniforms.uSunVis.value = s.sun;
-    bounce.intensity = 0.9 * s.sun * s.cabinSun;
+    bounce.intensity = 0.08 + 0.78 * s.sun * s.cabinSun;
   }
   function setInside(v) { glassMat.uniforms.uInside.value = v ? 1 : 0; }
   return { root, body, update, setInside, glassMat, mats, built, phaseRef: () => phase };
 }
+

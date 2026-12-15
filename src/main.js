@@ -96,7 +96,7 @@ function readInput(dt) {
 }
 
 // ------------------------------------------------------------------ world
-let world, craft, flight, acScene, sunLight, dust;
+let world, craft, flight, acScene, sunLight;
 const sound = new Sound();
 let chaseDist = 26;
 const chaseYaw = { v: 0 };
@@ -105,27 +105,6 @@ let fade = 0, fadeT = 1, time = 0, cabinSun = 1, sunVis = 1;
 const tmpV = new THREE.Vector3(), tmpV2 = new THREE.Vector3(), tmpQ = new THREE.Quaternion(), tmpE = new THREE.Euler();
 
 function respawn() { flight.reset(); fade = 0; look.tyaw = look.yaw = 0; }
-
-function buildDust() {
-  // wind-borne sand streaking past, wrapped in a box around the camera
-  const N = coarse ? 1500 : 4500, pos = new Float32Array(N * 3), seed = new Float32Array(N);
-  for (let i = 0; i < N; i++) { pos[i * 3] = Math.random(); pos[i * 3 + 1] = Math.random(); pos[i * 3 + 2] = Math.random(); seed[i] = Math.random(); }
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('aSeed', new THREE.BufferAttribute(seed, 1));
-  const m = new THREE.ShaderMaterial({
-    glslVersion: THREE.GLSL3, transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
-    uniforms: { uTime: { value: 0 }, uCam: { value: new THREE.Vector3() }, uAmt: { value: 0 }, uSun: { value: 1 }, uPx: { value: 1 } },
-    vertexShader: `in float aSeed; uniform float uTime, uAmt, uPx; uniform vec3 uCam; out float vA;
-      void main(){ const float B = 160.0; vec3 wind = vec3(9.0, 0.4, 3.0);
-        vec3 p = position*B + wind*uTime*(0.6 + aSeed) + vec3(0.0, sin(uTime*0.7 + aSeed*40.0)*1.5, 0.0);
-        p = mod(p - uCam, B) - B*0.5 + uCam;
-        vec4 mv = viewMatrix*vec4(p, 1.0); gl_Position = projectionMatrix*mv;
-        float d = -mv.z; gl_PointSize = clamp(uPx*(0.04 + 0.07*aSeed)/max(d, 0.5), 1.0, 4.0);
-        vA = uAmt * smoothstep(B*0.5, B*0.3, d) * smoothstep(1.0, 6.0, d) * (0.3 + 0.7*aSeed); }`,
-    fragmentShader: `precision highp float; in float vA; out vec4 o; uniform float uSun;
-      void main(){ vec2 c = gl_PointCoord - 0.5; float a = smoothstep(0.5, 0.1, length(c))*vA; o = vec4(vec3(0.95, 0.80, 0.60)*(0.35 + 0.75*uSun)*a*0.5, a*0.5); }`,
-  });
-  const p = new THREE.Points(g, m); p.frustumCulled = false; return p;
-}
 
 async function init() {
   size();
@@ -142,7 +121,7 @@ async function init() {
   const envScene = new THREE.Scene();
   const envSky = new THREE.Mesh(world.sky.geometry, world.skyMat.clone()); envSky.material.uniforms.uSunDir = world.shared.uSunDir; envSky.material.uniforms.uDisc = { value: 0 }; envSky.material.uniforms.uTime = world.shared.uTime;
   envSky.frustumCulled = false; envScene.add(envSky);
-  const gnd = new THREE.Mesh(new THREE.CircleGeometry(4000, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.62, 0.47, 0.31) })); gnd.position.y = -30; envScene.add(gnd);
+  const gnd = new THREE.Mesh(new THREE.CircleGeometry(4000, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.51, 0.44, 0.34) })); gnd.position.y = -30; envScene.add(gnd);
   const cubeCam = new THREE.CubeCamera(1, 9000, cubeRT); cubeCam.update(renderer, envScene);
   const pm = new THREE.PMREMGenerator(renderer); const envMap = pm.fromCubemap(cubeRT.texture).texture;
 
@@ -154,7 +133,6 @@ async function init() {
   const sc = sunLight.shadow.camera; sc.left = -11; sc.right = 11; sc.top = 11; sc.bottom = -11; sc.near = 1; sc.far = 60; sc.updateProjectionMatrix();
   sunLight.shadow.bias = -0.0006; sunLight.shadow.normalBias = 0.012; sunLight.shadow.radius = 1.6;
   acScene.add(sunLight); acScene.add(sunLight.target);
-  dust = buildDust(); world.scene.add(dust);
 
   flight = new Flight(world.groundHeight);
   renderer.compile(acScene, camC); renderer.compile(world.scene, camW);
@@ -231,8 +209,6 @@ function render(dt) {
   tmpV.set(0, 0, -1).applyQuaternion(camW.quaternion); tmpV2.copy(camW.position).addScaledVector(tmpV, 150); tmpV2.y = Math.min(tmpV2.y, 220);
   world.updateNearShadow(tmpV2);
   world.shared.uCraftP.value.copy(flight.pos); world.shared.uCraftF.value.set(0, 0, -1).applyQuaternion(flight.quat);
-  const du = dust.material.uniforms; du.uTime.value = time; du.uCam.value.copy(camW.position); du.uPx.value = post.h * 1.2;
-  du.uAmt.value = Math.max(0, 1 - flight.agl / 500) * 0.55; du.uSun.value = sunVis;
 
   fade += (fadeT - fade) * Math.min(1, dt * (fadeT > fade ? 1.2 : 5));
   // sun position on screen for the lens glare
@@ -241,7 +217,7 @@ function render(dt) {
   const onScreen = tmpV.z < 1 && Math.abs(tmpV.x) < 1.3 && Math.abs(tmpV.y) < 1.3 ? 1 : 0;
   fu.sunVis.value += (onScreen * sunVis - fu.sunVis.value) * Math.min(1, dt * 6);
   // exposure: the pilot's eye opens up slightly in shade
-  const expT = 0.66 + 0.22 * (1 - sunVis);
+  const expT = 0.71 + 0.19 * (1 - sunVis);
   post.exposure += (expT - post.exposure) * Math.min(1, dt * (expT < post.exposure ? 2.5 : 1.0));
 
   renderer.setRenderTarget(post.main); renderer.clear();
@@ -273,3 +249,4 @@ window.__shot = (o) => {
   return canvas.toDataURL('image/jpeg', 0.92);
 };
 init();
+

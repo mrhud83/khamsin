@@ -37,24 +37,23 @@ export class Post {
       void main(){
         vec2 c = vUv - 0.5; float r2 = dot(c, c);
         vec2 uv = 0.5 + c*(1.0 + 0.018*r2);             // slight barrel
-        vec2 ca = c*r2*0.006;                           // fringing only toward the corners
+        vec2 ca = c*r2*0.0025;                           // fringing only toward the corners
         vec3 col = vec3(texture(t, uv + ca).r, texture(t, uv).g, texture(t, uv - ca).b);
         vec3 bl = texture(bloom, uv).rgb;
-        col = mix(col, bl, 0.055) + bl*0.03;
-        // veiling glare and a faint ghost when the sun is in frame
+        float bloomLuma = dot(bl, vec3(0.2126, 0.7152, 0.0722));
+        col += bl * 0.055 * smoothstep(0.24, 1.65, bloomLuma);
+        // Local veiling glare preserves the cabin's dark tones away from the sun.
         vec2 sd = (uv - sunUv)*vec2(res.x/res.y, 1.0);
-        col += vec3(1.0, 0.78, 0.5)*sunVis*(0.09/(1.0 + 26.0*dot(sd, sd)));
-        vec2 g = (uv - (1.0 - sunUv))*vec2(res.x/res.y, 1.0);
-        col += vec3(0.5, 0.75, 0.6)*sunVis*0.012*smoothstep(0.012, 0.0, abs(length(g) - 0.07));
+        col += vec3(1.0, 0.88, 0.72)*sunVis*(0.049/(1.0 + 45.0*dot(sd, sd)));
         col *= exposure;
-        col *= 1.0 - 0.42*smoothstep(0.12, 0.85, r2*2.0);
+        col *= 1.0 - 0.24*smoothstep(0.12, 0.85, r2*2.0);
         col = film(col);
         float l0 = dot(col, vec3(0.3, 0.59, 0.11));
         col = mix(col, vec3(l0), 0.14);
-        col *= mix(vec3(0.94, 1.0, 1.04), vec3(1.04, 1.0, 0.93), smoothstep(0.05, 0.6, l0));
+        col *= mix(vec3(0.96, 1.0, 1.025), vec3(1.024, 1.0, 0.96), smoothstep(0.05, 0.6, l0));
         col = pow(col, vec3(1.0/2.2));
         float lum = dot(col, vec3(0.3, 0.59, 0.11));
-        col += (h(gl_FragCoord.xy + fract(time)*97.0) - 0.5)*0.028*(1.0 - 0.7*lum);
+        col += (h(gl_FragCoord.xy + fract(time)*97.0) - 0.5)*0.014*(1.0 - 0.7*lum);
         o = vec4(col*fade, 1.0);
       }`, { t: { value: null }, bloom: { value: null }, exposure: { value: 1 }, time: { value: 0 }, res: { value: new THREE.Vector2() }, fade: { value: 1 }, sunUv: { value: new THREE.Vector2(0.5, 0.5) }, sunVis: { value: 0 } });
     this.resize(1, 1);
@@ -93,3 +92,4 @@ export class Post {
     r.setRenderTarget(null);
   }
 }
+
