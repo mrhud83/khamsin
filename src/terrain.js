@@ -55,7 +55,7 @@ export async function loadTerrain() {
     const right = axis.findIndex(v => v >= cliffBounds.east);
     const near = axis.findIndex(v => v >= cliffBounds.north) - 1;
     const far = axis.findIndex(v => v >= cliffBounds.south);
-    const step = n >= 500 ? 11 : 19;
+    const step = n >= 500 ? 9 : 16;
     const refine = (a, b) => {
       const values = [];
       for (let i = a; i < b; i++) {

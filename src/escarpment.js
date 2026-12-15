@@ -1,19 +1,19 @@
-// Eroded sandstone benches on the opening flight path. Heights are in metres.
-// Each footprint has a talus apron, two hard beds, and a broken cap.
+// The opening crosses a shelf cut by a canyon and two detached sandstone towers.
+// All relief is sampled by both the rendered surface and flight collision.
 const formations = [
-  [-1285, 3390, 375, 465, 382, -0.38],
-  [-1090, 3320, 216, 235, 406, 0.28],
-  [-1575, 3150, 495, 610, 592, 0.31],
-  [-1975, 2790, 685, 500, 650, -0.57],
-  [-485, 2510, 257, 337, 439, 0.58],
-  [-300, 2320, 375, 280, 306, -0.23],
-  [-1920, 2100, 515, 275, 410, -0.37],
+  [-1330, 3420, 360, 490, 370, -0.29],
+  [-1175, 3300, 214, 250, 363, 0.27],
+  [-1640, 3160, 465, 572, 603, 0.30],
+  [-2010, 2770, 660, 477, 652, -0.49],
+  [-445, 2485, 233, 334, 439, 0.62],
+  [-169, 2290, 238, 265, 338, -0.22],
+  [-1990, 2080, 464, 335, 428, -0.42],
 ].map(([x, z, rx, rz, height, angle], seed) => ({
   x, z, rx, rz, height, seed, c: Math.cos(angle), s: Math.sin(angle),
-  radius: Math.max(rx, rz) * 1.26,
+  radius: Math.hypot(rx, rz) * 1.30,
 }));
 
-export const cliffBounds = { west: -2980, east: 270, south: 4240, north: 1620 };
+export const cliffBounds = { west: -3190, east: 420, south: 4330, north: 1570 };
 
 function fade(t) {
   t = Math.max(0, Math.min(1, t));
@@ -41,19 +41,29 @@ export function rockRelief(x, z) {
     if (Math.abs(dx) > f.radius || Math.abs(dz) > f.radius) continue;
     const u = (dx * f.c + dz * f.s) / f.rx;
     const v = (dz * f.c - dx * f.s) / f.rz;
-    const broad = noise(dx / 119 + f.seed * 13, dz / 103 - f.seed * 17);
-    const broken = noise(dx / 32 - f.seed * 6, dz / 39 + 4);
-    const r = (Math.abs(u) ** 2.6 + Math.abs(v) ** 2.6) ** (1 / 2.6)
-      + 0.24 * (broad - 0.5) + 0.09 * (broken - 0.5);
-    const slope = 0.27 * fade((1.18 - r) / 0.65);
-    const bench = 0.29 * fade((0.90 - r) / 0.16);
-    const cliff = 0.34 * fade((0.69 - r) / 0.125);
-    const cap = 0.12 * fade((0.51 - r) / 0.19);
-    const joint = 1 - Math.abs(2 * noise(u * 12.5 + v * 1.1, v * 3.8 + f.seed * 11) - 1);
-    const gully = fade((joint - 0.77) / 0.23) * fade((r - 0.31) / 0.23);
-    const eroded = (broad - 0.49) * 0.13 + (broken - 0.52) * 0.066 - gully * 0.08;
-    relief = Math.max(relief, f.height * (slope + bench + cliff + cap + eroded * fade((1.12 - r) / 0.57)));
+
+    // Several joint planes define the stack. Erosion varies around those
+    // planes, with angular corners and a different outline at each hard bed.
+    const planes = Math.max(u * 1.04, -u * 0.85, v * 0.93, -v * 1.12,
+      u * 0.67 + v * 0.60, -u * 0.61 + v * 0.68,
+      -u * 0.58 - v * 0.69, u * 0.72 - v * 0.52);
+    if (planes > 1.38) continue;
+    const wide = noise(u * 3.6 + f.seed * 7, v * 4.1 + 13);
+    const joints = noise(u * 9.4 + v * 2.4 + 19, v * 2.5 + f.seed * 7);
+    const chip = noise(dx / 19 + f.seed * 6, dz / 14 + 13);
+    const cut = (1 - fade(Math.abs(joints - 0.50) / 0.22)) * 0.087;
+    const r = planes + (wide - 0.51) * 0.20 + (chip - 0.48) * 0.047;
+    const talus = 0.30 * fade((1.27 - r) / 0.67);
+    const lowerBed = 0.21 * fade((0.94 - r - cut * 0.7) / 0.094);
+    const middleBed = 0.25 * fade((0.79 - r - cut) / 0.073);
+    const cap = 0.22 * fade((0.650 - r - cut * 1.2 + v * 0.042) / 0.055);
+    const split = (1 - fade(Math.abs(u + v * 0.36 + 0.20) / 0.13)) * fade((v - 0.05) / 0.50);
+    const crown = (wide - 0.48) * 0.067 + (chip - 0.51) * 0.032 - split * 0.07 - v * 0.018;
+    const fragments = fade((1.16 - r) / 0.13) * fade((r - 0.78) / 0.19)
+      * fade((chip - 0.53) / 0.40) * 0.080;
+    relief = Math.max(relief, f.height * (talus + lowerBed + middleBed + cap + fragments
+      + crown * fade((1.21 - r) / 0.58)));
   }
   const edge = Math.min(x - cliffBounds.west, cliffBounds.east - x, z - cliffBounds.north, cliffBounds.south - z);
-  return relief * fade(edge / 110);
+  return relief * fade(edge / 135);
 }

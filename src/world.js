@@ -17,8 +17,8 @@ vec3 skyBase(vec3 d){
   float mu = max(dot(d, uSunDir), 0.0);
   float h = max(d.y, 0.0);
   vec3 zen = vec3(0.34, 0.45, 0.51);
-  vec3 mid = vec3(0.68, 0.73, 0.73);
-  vec3 hor = vec3(1.49, 1.31, 1.00);
+  vec3 mid = vec3(0.77, 0.79, 0.75);
+  vec3 hor = vec3(1.64, 1.44, 1.10);
   float t = pow(1.0 - h, 2.4);
   vec3 c = mix(zen, mid, smoothstep(0.0, 0.75, t));
   c = mix(c, hor, pow(t, 2.8));
@@ -139,7 +139,7 @@ void main(){
 const TERRAIN_FRAG = /* glsl */`
 precision highp float;
 in vec3 vW; in vec3 vGroundN; in float vRelief; out vec4 outColor;
-uniform sampler2D uTN; uniform sampler2D uLM, uSandC, uSandN, uRippleN, uRockC, uRockN, uRock2C;
+uniform sampler2D uTN; uniform sampler2D uLM, uSandC, uSandN, uRippleN, uRockC, uRockN, uRock2C, uCliffC, uCliffN;
 uniform float uTerrainHalf;
 ${ATMO}${SHADOW}${TRI}
 void main(){
@@ -173,7 +173,15 @@ void main(){
   float bed = smoothstep(0.28, 0.67, striation);
   float fissure = 1.0 - smoothstep(0.10, 0.4, abs(vnoise(vec2((vW.x + vW.z*0.44)/12.0, vW.y/74.0)) - 0.49) * 2.0);
   float fracture = vnoise(vW.xz/37.0 + vW.y*0.041);
-  rock *= mix(1.0, (0.78 + 0.49*bed) * (1.0 - 0.19*fissure*fracture*slope), vRelief);
+  // Bind the close sandstone surface to world-space bedding, so it follows
+  // the stepped rock body instead of sliding or repeating across the view.
+  vec3 cliffUV = vW / vec3(37.0, 31.0, 41.0) + vec3(bow*0.28, outcrop*0.41, fracture*0.13);
+  float sandstone = smoothstep(0.07, 0.79, vRelief);
+  if (sandstone > 0.001) {
+    vec3 bedAlbedo = triC(uCliffC, cliffUV, w);
+    float mineralTint = 0.75 + outcrop*0.27 + bed*0.16 - fissure*fracture*slope*0.16;
+    rock = mix(rock, bedAlbedo * mineralTint * vec3(0.94, 0.89, 0.80), sandstone*0.88);
+  }
   // sand: scanned, at three scales
   vec3 sA = texture(uSandC, vW.xz/7.0).rgb, sB = texture(uSandC, vW.xz/83.0 + 0.21).rgb, sC = texture(uSandC, vW.xz/1100.0 + 0.6).rgb;
   vec3 sand = mix(sB, sA, nearK*0.6) * (0.62 + 0.9*dot(sC, vec3(0.34))) * vec3(1.15, 1.06, 0.91);
@@ -190,6 +198,10 @@ void main(){
   vec3 nRock = triN(uRockN, vW/41.0, nBig, w, 1.25);
   vec3 nRock2 = triN(uRockN, vW/9.0, Ng, w, 1.0);
   nRock = normalize(mix(nRock, nRock2, nearK*0.5));
+  if (sandstone > 0.001) {
+    vec3 cliffNormal = triN(uCliffN, cliffUV, Ng, w, 1.16);
+    nRock = normalize(mix(nRock, cliffNormal, sandstone*0.82));
+  }
   vec3 ts = texture(uSandN, vW.xz/7.0).xyz*2.0-1.0;
   vec3 tr = texture(uRippleN, vW.xz/31.0).xyz*2.0-1.0;
   vec3 tr2 = texture(uRippleN, vW.xz/190.0 + 0.4).xyz*2.0-1.0;
@@ -201,7 +213,7 @@ void main(){
   float ndl = max(dot(N, uSunDir), 0.0);
   float sh = mix(lm.r, 1.0, vRelief) * citadelShadow(vW, Ng) * craftShadow(vW);
   float ao = mix(lm.g, max(lm.g, 0.7), vRelief) * heightAO(vW, Ng);
-  ao *= 1.0 - vRelief*slope*(0.08 + 0.18*fracture);
+  ao *= 1.0 - vRelief*slope*(0.11 + 0.19*fracture);
   vec3 col = alb * (SUN_COL * ndl * sh + ambient(N, ao, vec3(0.67, 0.525, 0.34)));
   // faint glitter of sand grains facing the sun
   vec3 V = normalize(cameraPosition - vW);
@@ -327,14 +339,14 @@ void main(){
   outColor = vec4(c, 1.0);
 }`;
 
-function loadTex(loader, name, srgb, aniso) {
-  return new Promise((res) => {
-    loader.load(`tex/${name}.jpg`, (t) => {
+function loadTex(loader, name, srgb, aniso, extension) {
+  return new Promise((resolve, reject) => {
+    loader.load(`tex/${name}.${extension}`, (t) => {
       t.wrapS = t.wrapT = THREE.RepeatWrapping;
       t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
       t.anisotropy = aniso;
-      res(t);
-    });
+      resolve(t);
+    }, undefined, reject);
   });
 }
 
@@ -342,10 +354,10 @@ export async function buildWorld(renderer, quality, progress) {
   const scene = new THREE.Scene();
   const loader = new THREE.TextureLoader();
   const an = Math.min(renderer.capabilities.getMaxAnisotropy(), quality.aniso);
-  const names = [['Ground054_c', 1], ['Ground054_n', 0], ['Ground080_n', 0], ['Rock051_c', 1], ['Rock051_n', 0], ['Rock030_c', 1], ['Concrete012_c', 1], ['Concrete012_n', 0], ['Concrete036_c', 1]];
+  const names = [['Ground054_c', 1], ['Ground054_n', 0], ['Ground080_n', 0], ['Rock051_c', 1], ['Rock051_n', 0], ['Rock030_c', 1], ['Concrete012_c', 1], ['Concrete012_n', 0], ['Concrete036_c', 1], ['canyon_sandstone_c', 1, 'webp'], ['canyon_sandstone_n', 0, 'webp']];
   const T = {};
   let done = 0;
-  await Promise.all(names.map(async ([n, s]) => { T[n] = await loadTex(loader, n, !!s, an); progress('materials', ++done / names.length); }));
+  await Promise.all(names.map(async ([n, s, extension = 'jpg']) => { T[n] = await loadTex(loader, n, !!s, an, extension); progress('materials', ++done / names.length); }));
 
   await progress('terrain', 0);
   const land = await loadTerrain();
@@ -376,7 +388,8 @@ export async function buildWorld(renderer, quality, progress) {
     glslVersion: THREE.GLSL3, vertexShader: VERT, fragmentShader: TERRAIN_FRAG,
     uniforms: { ...shared, uLM: { value: land.lTex }, uTN: { value: land.nTex }, uTerrainHalf: { value: land.half },
       uSandC: { value: T.Ground054_c }, uSandN: { value: T.Ground054_n }, uRippleN: { value: T.Ground080_n },
-      uRockC: { value: T.Rock051_c }, uRockN: { value: T.Rock051_n }, uRock2C: { value: T.Rock030_c } },
+      uRockC: { value: T.Rock051_c }, uRockN: { value: T.Rock051_n }, uRock2C: { value: T.Rock030_c },
+      uCliffC: { value: T.canyon_sandstone_c }, uCliffN: { value: T.canyon_sandstone_n } },
   });
   const terrain = new THREE.Mesh(tgeo.basin, terrainMat);
   terrain.frustumCulled = false;

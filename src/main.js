@@ -102,7 +102,7 @@ let chaseDist = 26;
 const chaseYaw = { v: 0 };
 const headOff = new THREE.Vector3(), headVel = new THREE.Vector3();
 let fade = 0, fadeT = 1, time = 0, cabinSun = 1, sunVis = 1;
-const cockpitLook = -0.194;
+const cockpitLook = -0.205;
 const tmpV = new THREE.Vector3(), tmpV2 = new THREE.Vector3(), tmpQ = new THREE.Quaternion(), tmpE = new THREE.Euler();
 
 function respawn() { flight.reset(); fade = 0; look.tyaw = look.yaw = 0; }
@@ -133,7 +133,7 @@ async function init() {
   sunLight = new THREE.DirectionalLight(new THREE.Color(SUN_COLOR.x, SUN_COLOR.y, SUN_COLOR.z).multiplyScalar(1 / 2.7), 2.7 * Math.PI);
   sunLight.castShadow = true; sunLight.shadow.mapSize.set(quality.acShadow, quality.acShadow);
   const sc = sunLight.shadow.camera; sc.left = -11; sc.right = 11; sc.top = 11; sc.bottom = -11; sc.near = 1; sc.far = 60; sc.updateProjectionMatrix();
-  sunLight.shadow.bias = -0.0006; sunLight.shadow.normalBias = 0.012; sunLight.shadow.radius = 1.6;
+  sunLight.shadow.bias = -0.0006; sunLight.shadow.normalBias = 0.019; sunLight.shadow.radius = 1.6;
   acScene.add(sunLight); acScene.add(sunLight.target);
 
   flight = new Flight(world.groundHeight);

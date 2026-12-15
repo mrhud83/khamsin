@@ -28,7 +28,7 @@ function loadSet(loader, name, aniso) {
 
 function std(set, o = {}) {
   const m = new THREE.MeshStandardMaterial({
-    map: set ? set.map : null, normalMap: set ? set.normalMap : null, roughnessMap: set ? set.roughnessMap : null,
+    map: set?.map ?? null, normalMap: set?.normalMap ?? null, roughnessMap: set?.roughnessMap ?? null,
     color: o.color ?? 0xffffff, roughness: o.rough ?? 1, metalness: o.metal ?? 0, envMapIntensity: o.env ?? 0.55,
     emissive: o.emissive ?? 0x000000, emissiveIntensity: o.ei ?? 1, side: o.side ?? THREE.FrontSide,
   });
@@ -155,18 +155,18 @@ function finishCabinMaterial(material, exposedMetal, dustRetention) {
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         vec3 p = vCabinPosition;
         float broadWear = cabinNoise(p*7.0);
-        float grain = cabinNoise(p*117.0);
+        float scars = cabinNoise(p*vec3(105.0, 87.0, 31.0));
         float up = smoothstep(0.15, 0.85, normalize(vCabinNormal).y);
-        float ledge = up*(1.0 - smoothstep(0.22, 0.78, p.y));
-        float seam = (1.0 - smoothstep(0.44, 0.83, vColor.r));
-        float dust = uDustRetention*clamp(ledge*0.68 + seam*0.32, 0.0, 1.0)
-          * smoothstep(0.31, 0.77, broadWear*0.58 + grain*0.42);
-        // Rubbed shoulders and console faces carry thinner, smoother paint.
-        float contact = max(1.0 - smoothstep(0.06, 0.26, abs(p.y - 0.72)), 0.20*up);
-        float exposed = uExposedMetal * contact * smoothstep(0.59, 0.83, grain*0.72 + broadWear*0.28);
-        diffuseColor.rgb *= 0.83 + 0.31*broadWear;
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.26, 0.21, 0.15), dust);
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.30, 0.265, 0.22), exposed);
+        float seam = 1.0 - smoothstep(0.47, 0.83, vColor.r);
+        float sill = up * smoothstep(0.35, 0.91, abs(p.x));
+        float well = up * (1.0 - smoothstep(0.05, 0.11, p.y)) * smoothstep(0.22, 0.55, abs(p.x));
+        float dust = uDustRetention * (max(sill, well)*0.76 + seam*0.16) * (0.35 + 0.55*broadWear);
+        // Rub marks follow the grab surfaces and bolt shoulders.
+        float contact = max(1.0 - smoothstep(0.04, 0.19, abs(p.y - 0.72)), 0.19*up);
+        float exposed = uExposedMetal * contact * smoothstep(0.73, 0.94, scars*0.76 + broadWear*0.24);
+        diffuseColor.rgb *= 0.90 + 0.20*broadWear;
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.145, 0.105, 0.066), dust);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.21, 0.184, 0.15), exposed);
         roughnessFactor = clamp(mix(mix(roughnessFactor, 0.93, dust), 0.26, exposed), 0.21, 1.0);
       `)
       .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
@@ -245,21 +245,25 @@ export function buildAircraft(renderer, envCube, quality) {
   const mats = {
     hull: std({ map: skin, normalMap: paintSet.normalMap, roughnessMap: null }, { color: 0xe6dfd2, rough: 0.66, metal: 0.3, uv: 2.4, env: 0.5, ns: 0.8 }),
     hullDark: std(dark, { color: 0x8c8478, rough: 0.8, metal: 0.7, uv: 0.7, env: 0.9 }),
-    frame: std(paintSet, { color: 0x302921, rough: 0.94, metal: 0.13, uv: 0.36, env: 0.31, ns: 0.31 }),
+    frame: std({ normalMap: dark.normalMap, roughnessMap: dark.roughnessMap }, {
+      color: 0x282720, rough: 0.91, metal: 0.23, uv: 0.32, env: 0.44, ns: 0.15,
+    }),
     trim: std(brushed, { color: 0x50453a, rough: 0.84, metal: 0.49, uv: 0.28, env: 0.43, ns: 0.28 }),
     steel: std(brushed, { color: 0x786b5a, rough: 0.86, metal: 0.74, uv: 0.24, env: 0.57, ns: 0.42 }),
     black: std(plastic, { color: 0x6a6256, rough: 0.97, metal: 0.02, uv: 0.23, env: 0.40 }),
-    panel: std(paintSet, { color: 0x393127, rough: 0.96, metal: 0.11, uv: 0.34, env: 0.37, ns: 0.38 }),
+    panel: std({ normalMap: paintSet.normalMap }, {
+      color: 0x362d22, rough: 0.81, metal: 0.21, uv: 0.32, env: 0.37, ns: 0.13,
+    }),
     leather: std(lea, { color: 0xb08c64, rough: 1, uv: 0.3, env: 0.7 }),
     leatherB: std(leaB, { color: 0xc5bcad, rough: 1, uv: 0.24, env: 0.49, ns: 0.60 }),
     fabric: std(fab, { color: 0xb0a684, rough: 1, uv: 0.28, env: 0.7 }),
     strap: std(fab, { color: 0x4a4638, rough: 1, uv: 0.12, env: 0.25 }),
     quilt: std(quilt, { color: 0xcfc4a8, rough: 1, metal: 0.15, uv: 0.5, env: 0.7 }),
-    floor: std(plate, { color: 0x6f6352, rough: 0.97, metal: 0.4, uv: 0.5, env: 0.42 }),
-    rubber: std(rub, { color: 0x51483a, rough: 1, uv: 0.25, env: 0.33 }),
+    floor: std({ normalMap: plate.normalMap }, { color: 0x443c30, rough: 0.92, metal: 0.27, uv: 0.59, env: 0.40, ns: 0.18 }),
+    mat: std({ normalMap: fab.normalMap }, { color: 0x29251e, rough: 0.96, uv: 0.24, env: 0.42, ns: 0.27 }),
+    rubber: std(rub, { color: 0x51483a, rough: 1, uv: 0.25, env: 0.33, ns: 0.22 }),
     red: std(paintSet, { color: 0xa32418, rough: 0.8, metal: 0.2, uv: 0.4 }),
     brass: std(brushed, { color: 0xb08a44, rough: 0.6, metal: 1, uv: 0.2, env: 1 }),
-    sand: std({ map: loader.load('tex/Ground054_c.jpg', (t) => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; }), normalMap: null, roughnessMap: null }, { color: 0xd9c8aa, rough: 1, uv: 0.5, env: 0.6 }),
     atlas: new THREE.MeshStandardMaterial({ map: atlas.tex, emissiveMap: atlas.tex, emissive: 0xffe2b0, emissiveIntensity: 0.22, roughness: 0.6 }),
     lampR: new THREE.MeshStandardMaterial({ color: 0x3a0906, emissive: new THREE.Color(1.0, 0.10, 0.04), emissiveIntensity: 2.6, roughness: 0.4 }),
     lampA: new THREE.MeshStandardMaterial({ color: 0x3a2206, emissive: new THREE.Color(1.0, 0.55, 0.12), emissiveIntensity: 2.2, roughness: 0.4 }),
@@ -385,13 +389,21 @@ export function buildAircraft(renderer, envCube, quality) {
   for (let i = 0; i < 2; i++) { const A = RINGS[i], B = RINGS[i + 1]; kit.poly('floor', [v3(-A.fl, 0, A.z), v3(A.fl, 0, A.z), v3(B.fl, 0, B.z), v3(-B.fl, 0, B.z)], v3(0, 9, 0)); }
   kit.poly('floor', [v3(-RINGS[2].fl, 0, RINGS[2].z), v3(RINGS[2].fl, 0, RINGS[2].z), v3(RINGS[3].fl, 0.13, RINGS[3].z), v3(-RINGS[3].fl, 0.13, RINGS[3].z)], v3(0, 9, 0));
   kit.poly('panel', [v3(-RINGS[3].fl, 0.13, RINGS[3].z), v3(RINGS[3].fl, 0.13, RINGS[3].z), v3(NOSE.lo[0], NOSE.lo[1], NOSE.z + 0.01), v3(-NOSE.lo[0], NOSE.lo[1], NOSE.z + 0.01)], v3(0, 9, 0));
-  kit.box('rubber', 0.9, 0.012, 1.0, 0, 0.006, -0.55, 0, 0, 0, 0.004);         // mat under the pilot
-  kit.box('steel', 0.04, 0.012, 1.9, 0.5, 0.007, -0.4); kit.box('steel', 0.04, 0.012, 1.9, -0.5, 0.007, -0.4); // floor trim
-  // drifted sand in the corners and along the sills
-  let sr = 5; const rr = () => ((sr = (sr * 1664525 + 1013904223) >>> 0) / 4294967296);
-  for (let i = 0; i < 26; i++) {
-    const s = i % 2 ? 1 : -1, z = 0.9 - rr() * 2.3, x = s * (0.6 + rr() * 0.08) * (z < -1.1 ? 0.72 : 1);
-    kit.sph('sand', 0.035 + rr() * 0.05, x, 0.002, z, 0.8 + rr() * 0.6, 0.10 + rr() * 0.08, 1.2 + rr() * 1.6, 8);
+  // The foot wells are strapped into recessed channels on either side of the keel.
+  for (const s of [-1, 1]) {
+    kit.box('mat', 0.26, 0.015, 1.13, s*0.27, 0.011, -0.79, 0, 0, 0, 0.006);
+    kit.beam('trim', v3(s*0.45, 0.026, -1.40), v3(s*0.45, 0.026, -0.16), 0.022, 0.014, v3(0, 1, 0), 0.002);
+    kit.beam('panel', v3(s*0.105, 0.037, -1.59), v3(s*0.105, 0.037, -0.15), 0.023, 0.027, v3(0, 1, 0), 0.003);
+    for (let i = 0; i < 5; i++) {
+      const z = -0.29 - i*0.22;
+      kit.cyl('steel', 0.006, 0.008, 0.004, s*0.453, 0.041, z, 0, 0, 0, 8);
+    }
+    for (let i = 0; i < 12; i++) {
+      kit.box('rubber', 0.216, 0.009, 0.010, s*0.28, 0.023, -0.27 - i*0.057, 0, 0, 0, 0.003);
+    }
+    const z = -1.34;
+    kit.box('frame', 0.25, 0.022, 0.16, s*0.275, 0.046, z, 0.10, 0, 0, 0.007);
+    kit.box('trim', 0.195, 0.007, 0.025, s*0.275, 0.059, z + 0.055, 0.10, 0, 0, 0.002);
   }
 
   // ---------------------------------------------------------------- rear bulkhead
@@ -441,13 +453,18 @@ export function buildAircraft(renderer, envCube, quality) {
   }
 
   // ---------------------------------------------------------------- instrument binnacle
-  const panelM = M(0, 0.80, -1.12, -0.22, 0, 0).multiply(new THREE.Matrix4().makeScale(0.66, 0.66, 0.66));
+  const panelM = M(0, 0.81, -1.16, -0.19, 0, 0).multiply(new THREE.Matrix4().makeScale(0.62, 0.62, 0.62));
   const panel = new THREE.Group(); panel.applyMatrix4(panelM); body.add(panel);
   const needles = {}; let ball, mfdMesh;
   const dyn = [];   // dynamic meshes added to `panel`
   kit.with(panelM, () => {
     kit.box('panel', 0.62, 0.35, 0.18, 0, -0.005, -0.01, 0, 0, 0, 0.021);
     kit.box('black', 0.57, 0.30, 0.012, 0, 0, 0.078, 0, 0, 0, 0.004);
+    kit.box('trim', 0.51, 0.007, 0.012, 0, -0.149, 0.088, 0, 0, 0, 0.002);
+    for (const x of [-0.31, 0.31]) {
+      kit.box('frame', 0.027, 0.15, 0.116, x, -0.025, -0.044, 0, 0, 0, 0.009);
+      kit.cyl('steel', 0.011, 0.012, 0.009, x*1.05, -0.054, -0.022, 0, 0, Math.PI / 2, 10);
+    }
     // A rolled lip, binding and tied-down duct behind the instrument hood.
     kit.box('leatherB', 0.64, 0.032, 0.29, 0, 0.175, 0.045, 0.10, 0, 0, 0.014);
     kit.tube('rubber', [v3(-0.313, 0.154, 0.172), v3(-0.286, 0.172, 0.193),
@@ -707,7 +724,7 @@ export function buildAircraft(renderer, envCube, quality) {
   bakeContactShade(built);
   for (const [name, wear, dust] of [
     ['frame', 0.31, 0.23], ['panel', 0.20, 0.29], ['steel', 0.15, 0.22], ['trim', 0.12, 0.13],
-    ['black', 0.0, 0.23], ['floor', 0.10, 0.62], ['leatherB', 0.0, 0.16],
+    ['black', 0.0, 0.12], ['floor', 0.025, 0.32], ['mat', 0.0, 0.18], ['leatherB', 0.0, 0.10],
   ]) if (built[name]) finishCabinMaterial(built[name].material, wear, dust);
 
   // glass panes as one mesh
@@ -846,7 +863,7 @@ export function buildAircraft(renderer, envCube, quality) {
     pedals[0].rotation.x = s.inYaw * 0.2; pedals[1].rotation.x = -s.inYaw * 0.2;
     // lighting response
     glassMat.uniforms.uSunVis.value = s.sun;
-    bounce.intensity = 0.055 + 1.12 * s.sun * s.cabinSun;
+    bounce.intensity = 0.045 + 0.97 * s.sun * s.cabinSun;
   }
   function setInside(v) { glassMat.uniforms.uInside.value = v ? 1 : 0; }
   return { root, body, ready, update, setInside, glassMat, mats, built, phaseRef: () => phase };
