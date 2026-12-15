@@ -17,12 +17,12 @@ export class Flight {
     this.reset();
   }
   reset() {
-    const x = -940, z = 2300;
-    this.pos.set(x, Math.max(530, this.ground(x, z) + 180), z);
-    this.quat.setFromEuler(_e.set(0, Math.atan2(x, z + 180), 0, 'YXZ'));
+    const x = -1010, z = 3480, heading = -0.31;
+    this.pos.set(x, Math.max(492, this.ground(x, z) + 96), z);
+    this.quat.setFromEuler(_e.set(0, heading, 0, 'YXZ'));
     this.vel.set(0, 0, -46).applyQuaternion(this.quat); this.rates.set(0, 0, 0);
     this.power = 0.45; this.beat = 7; this.sweep = 0; this.onGround = false; this.crashed = false; this.crashT = 0;
-    this.pitch = 0; this.roll = 0; this.heading = 0; this.vs = 0; this.speed = 46; this.agl = this.pos.y - this.ground(x, z); this.fwdSpeed = 46; this.hardLanding = 0;
+    this.pitch = 0; this.roll = 0; this.heading = heading; this.vs = 0; this.speed = 46; this.agl = this.pos.y - this.ground(x, z); this.fwdSpeed = 46; this.hardLanding = 0;
   }
   step(dt, inp) {
     if (this.crashed) { this.crashT += dt; this.vel.multiplyScalar(Math.max(0, 1 - 3 * dt)); this.beat += (0 - this.beat) * Math.min(1, dt * 2); return; }

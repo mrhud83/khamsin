@@ -16,12 +16,12 @@ float vnoise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
 vec3 skyBase(vec3 d){
   float mu = max(dot(d, uSunDir), 0.0);
   float h = max(d.y, 0.0);
-  vec3 zen = vec3(0.22, 0.31, 0.38);
-  vec3 mid = vec3(0.44, 0.54, 0.58);
-  vec3 hor = vec3(0.84, 0.80, 0.69);
-  float t = pow(1.0 - h, 3.2);
+  vec3 zen = vec3(0.34, 0.45, 0.51);
+  vec3 mid = vec3(0.68, 0.73, 0.73);
+  vec3 hor = vec3(1.43, 1.32, 1.09);
+  float t = pow(1.0 - h, 2.4);
   vec3 c = mix(zen, mid, smoothstep(0.0, 0.75, t));
-  c = mix(c, hor, pow(t, 4.0));
+  c = mix(c, hor, pow(t, 2.8));
   c += vec3(1.0, 0.72, 0.42) * (0.30*pow(mu, 5.0) + 0.9*pow(mu, 40.0)) * (0.35 + 0.65*t);
   return c;
 }
@@ -32,9 +32,9 @@ vec3 applyFog(vec3 col, vec3 wp){
   // near the basin floor, and distant ridgelines recede into blue-grey air.
   float lowY = max(0.0, min(cameraPosition.y, wp.y));
   float dy = abs(v.y);
-  float air = dy > 1.0 ? 660.0 * (1.0 - exp(-dy/660.0))/dy : 1.0;
-  float basin = dy > 1.0 ? 74.0 * (1.0 - exp(-dy/74.0))/dy : 1.0;
-  float amt = dist * (9.0e-6 + 9.2e-5*exp(-lowY/660.0)*air + 5.7e-5*exp(-lowY/74.0)*basin);
+  float air = dy > 1.0 ? 1100.0 * (1.0 - exp(-dy/1100.0))/dy : 1.0;
+  float basin = dy > 1.0 ? 190.0 * (1.0 - exp(-dy/190.0))/dy : 1.0;
+  float amt = dist * (1.5e-5 + 1.45e-4*exp(-lowY/1100.0)*air + 2.1e-4*exp(-lowY/190.0)*basin);
   float T = exp(-amt);
   return col*T + fogColor(dir)*(1.0 - T);
 }
@@ -117,10 +117,13 @@ vec3 ambient(vec3 N, float ao, vec3 bounceAlb){
 `;
 
 const VERT = /* glsl */`
-out vec3 vW;
+in float aRelief;
+out vec3 vW; out vec3 vGroundN; out float vRelief;
 void main(){
   vec4 w = modelMatrix * vec4(position, 1.0);
   vW = w.xyz;
+  vGroundN = aRelief > 0.0 ? normal : vec3(0.0,1.0,0.0);
+  vRelief = aRelief;
   gl_Position = projectionMatrix * viewMatrix * w;
 }`;
 const CIT_VERT = /* glsl */`
@@ -135,7 +138,7 @@ void main(){
 
 const TERRAIN_FRAG = /* glsl */`
 precision highp float;
-in vec3 vW; out vec4 outColor;
+in vec3 vW; in vec3 vGroundN; in float vRelief; out vec4 outColor;
 uniform sampler2D uTN; uniform sampler2D uLM, uSandC, uSandN, uRippleN, uRockC, uRockN, uRock2C;
 uniform float uTerrainHalf;
 ${ATMO}${SHADOW}${TRI}
@@ -149,6 +152,7 @@ void main(){
   float dist = length(vW - cameraPosition);
   vec4 lm = texture(uLM, tuv);
   if (max(abs(tuv.x - 0.5), abs(tuv.y - 0.5)) > 0.5) { lm = vec4(1.0); tn.b = 1.0; }
+  Ng = normalize(mix(Ng, normalize(vGroundN), vRelief));
   float slope = 1.0 - Ng.y;
   vec3 w = triW(Ng);
   // rock: scanned strata, grey source recoloured to the desert's iron sandstone
@@ -160,14 +164,24 @@ void main(){
   float strike = (vW.y + dot(vW.xz, vec2(0.11, -0.068))) / 57.0;
   float layers = vnoise(vec2(strike, dot(vW.xz, vec2(0.0016, 0.0011))));
   float outcrop = vnoise(vW.xz/680.0 + vW.y*0.0017);
-  vec3 rockCol = mix(vec3(0.89, 0.77, 0.66), vec3(1.15, 1.04, 0.88), smoothstep(0.18, 0.55, band));
-  vec3 rock = rockCol * pow(max(rl*2.6, 0.0), 1.12) * (0.22 + 0.12*layers + 0.14*outcrop);
+  vec3 rockCol = mix(vec3(0.89, 0.77, 0.66), vec3(1.17, 1.02, 0.80), smoothstep(0.18, 0.55, band));
+  vec3 rock = rockCol * pow(max(rl*2.6, 0.0), 1.06) * (0.23 + 0.14*layers + 0.12*outcrop);
+  // Mineral beds follow altitude and bow across individual cliff faces.
+  float bow = vnoise(vW.xz/190.0);
+  float strata = (vW.y + dot(vW.xz, vec2(-0.016, 0.048)) + bow*13.0) / 18.0;
+  float striation = vnoise(vec2(strata, bow*1.4));
+  float bed = smoothstep(0.28, 0.67, striation);
+  float fissure = 1.0 - smoothstep(0.10, 0.4, abs(vnoise(vec2((vW.x + vW.z*0.44)/12.0, vW.y/74.0)) - 0.49) * 2.0);
+  float fracture = vnoise(vW.xz/37.0 + vW.y*0.041);
+  rock *= mix(1.0, (0.78 + 0.49*bed) * (1.0 - 0.19*fissure*fracture*slope), vRelief);
   // sand: scanned, at three scales
   vec3 sA = texture(uSandC, vW.xz/7.0).rgb, sB = texture(uSandC, vW.xz/83.0 + 0.21).rgb, sC = texture(uSandC, vW.xz/1100.0 + 0.6).rgb;
   vec3 sand = mix(sB, sA, nearK*0.6) * (0.62 + 0.9*dot(sC, vec3(0.34))) * vec3(1.15, 1.06, 0.91);
   float rockAmt = smoothstep(0.04, 0.25, slope + (rl - 0.3)*0.35 + (outcrop - 0.5)*0.18);
   rockAmt *= smoothstep(8.0, 60.0, vW.y + 40.0*(rl-0.3));
   rockAmt *= 1.0 - 0.8*smoothstep(0.45, 0.95, tn.b + (rl - 0.3)*0.6);
+  rockAmt = max(rockAmt, vRelief * (0.64 + 0.34*smoothstep(0.04, 0.66, slope)));
+  sand *= mix(vec3(1.0), vec3(1.20, 1.13, 1.02), smoothstep(150.0, 5300.0, dist));
   vec3 alb = mix(sand, rock, rockAmt);
   float compactedSand = (1.0 - smoothstep(1500.0, 2300.0, length(vW.xz*vec2(1.0, 1.05)))) * (0.55 + 0.45*dot(sC, vec3(0.34)));
   alb *= mix(1.0, 0.86, compactedSand);
@@ -180,11 +194,15 @@ void main(){
   vec3 tr = texture(uRippleN, vW.xz/31.0).xyz*2.0-1.0;
   vec3 tr2 = texture(uRippleN, vW.xz/190.0 + 0.4).xyz*2.0-1.0;
   vec3 nSand = normalize(Ng + vec3(ts.x, 0.0, -ts.y)*0.5*nearK + vec3(tr.x, 0.0, -tr.y)*0.16*(1.0 - smoothstep(600.0, 3000.0, dist)) + vec3(tr2.x, 0.0, -tr2.y)*0.30);
+  float beddingEdge = (vnoise(vec2(strata - 0.09, bow*1.4)) - vnoise(vec2(strata + 0.09, bow*1.4)));
+  vec3 bedNormal = vec3(0.0, 1.0, 0.0) - Ng*Ng.y;
+  nRock = normalize(nRock + bedNormal*beddingEdge*vRelief*0.71);
   vec3 N = normalize(mix(nSand, nRock, rockAmt));
   float ndl = max(dot(N, uSunDir), 0.0);
-  float sh = lm.r * citadelShadow(vW, Ng) * craftShadow(vW);
-  float ao = lm.g * heightAO(vW, Ng);
-  vec3 col = alb * (SUN_COL * ndl * sh + ambient(N, ao, vec3(0.62, 0.50, 0.36)));
+  float sh = mix(lm.r, 1.0, vRelief) * citadelShadow(vW, Ng) * craftShadow(vW);
+  float ao = mix(lm.g, max(lm.g, 0.7), vRelief) * heightAO(vW, Ng);
+  ao *= 1.0 - vRelief*slope*(0.08 + 0.18*fracture);
+  vec3 col = alb * (SUN_COL * ndl * sh + ambient(N, ao, vec3(0.67, 0.525, 0.34)));
   // faint glitter of sand grains facing the sun
   vec3 V = normalize(cameraPosition - vW);
   float spec = pow(max(dot(reflect(-uSunDir, N), V), 0.0), 24.0) * (1.0 - rockAmt) * sh * 0.10;
@@ -360,9 +378,9 @@ export async function buildWorld(renderer, quality, progress) {
       uSandC: { value: T.Ground054_c }, uSandN: { value: T.Ground054_n }, uRippleN: { value: T.Ground080_n },
       uRockC: { value: T.Rock051_c }, uRockN: { value: T.Rock051_n }, uRock2C: { value: T.Rock030_c } },
   });
-  const terrain = new THREE.Mesh(tgeo, terrainMat);
+  const terrain = new THREE.Mesh(tgeo.basin, terrainMat);
   terrain.frustumCulled = false;
-  scene.add(terrain);
+  scene.add(terrain, new THREE.Mesh(tgeo.patch, terrainMat));
   // far skirt so the dune sea runs to the haze
   const skirt = new THREE.Mesh(new THREE.RingGeometry(land.half * 0.985 * Math.SQRT2, 90000, 4, 1, Math.PI / 4).rotateX(-Math.PI / 2), terrainMat);
   skirt.position.y = 2; skirt.frustumCulled = false; scene.add(skirt);
@@ -418,7 +436,8 @@ export async function buildWorld(renderer, quality, progress) {
   // shadow rendering
   const depthMat = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, colorWrite: false });
   const shScene = new THREE.Scene();
-  const shMesh = new THREE.Mesh(cit.geometry, depthMat); shMesh.frustumCulled = false; shScene.add(shMesh);
+  const shMesh = new THREE.Mesh(cit.geometry, depthMat); shMesh.frustumCulled = false;
+  shScene.add(shMesh, new THREE.Mesh(tgeo.patch, depthMat));
   const shCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 6000);
   const bias = new THREE.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
   const tmp = new THREE.Vector3(), right = new THREE.Vector3(), upv = new THREE.Vector3();
@@ -437,7 +456,7 @@ export async function buildWorld(renderer, quality, progress) {
     renderer.setRenderTarget(rt); renderer.clear(); renderer.render(shScene, shCam); renderer.setRenderTarget(prev);
     mat.multiplyMatrices(bias, shCam.projectionMatrix).multiply(shCam.matrixWorldInverse);
   }
-  renderShadow(shFar, new THREE.Vector3(500, 120, 0), 3400, shared.uShFarM.value);
+  renderShadow(shFar, new THREE.Vector3(0, 150, 540), 4300, shared.uShFarM.value);
   const nearC = new THREE.Vector3(1e9, 0, 0);
   const NEAR_HALF = quality.nearShadowHalf;
   function updateNearShadow(focus) {

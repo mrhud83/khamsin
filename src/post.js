@@ -41,7 +41,7 @@ export class Post {
         vec3 col = vec3(texture(t, uv + ca).r, texture(t, uv).g, texture(t, uv - ca).b);
         vec3 bl = texture(bloom, uv).rgb;
         float bloomLuma = dot(bl, vec3(0.2126, 0.7152, 0.0722));
-        col += bl * 0.055 * smoothstep(0.24, 1.65, bloomLuma);
+        col += bl * 0.068 * smoothstep(0.43, 1.65, bloomLuma);
         // Local veiling glare preserves the cabin's dark tones away from the sun.
         vec2 sd = (uv - sunUv)*vec2(res.x/res.y, 1.0);
         col += vec3(1.0, 0.88, 0.72)*sunVis*(0.049/(1.0 + 45.0*dot(sd, sd)));
@@ -49,8 +49,9 @@ export class Post {
         col *= 1.0 - 0.24*smoothstep(0.12, 0.85, r2*2.0);
         col = film(col);
         float l0 = dot(col, vec3(0.3, 0.59, 0.11));
-        col = mix(col, vec3(l0), 0.14);
-        col *= mix(vec3(0.96, 1.0, 1.025), vec3(1.024, 1.0, 0.96), smoothstep(0.05, 0.6, l0));
+        float shoulder = smoothstep(0.55, 0.96, l0);
+        col = mix(col, vec3(l0), 0.11 + shoulder*0.25);
+        col *= mix(vec3(1.01, 0.99, 0.95), vec3(1.03, 1.0, 0.93), smoothstep(0.07, 0.63, l0));
         col = pow(col, vec3(1.0/2.2));
         float lum = dot(col, vec3(0.3, 0.59, 0.11));
         col += (h(gl_FragCoord.xy + fract(time)*97.0) - 0.5)*0.014*(1.0 - 0.7*lum);

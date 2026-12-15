@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { cliffBounds, rockRelief } from './escarpment.js';
 
 // The land is built offline (pipeline/terrain.py): uplift, hydraulic and thermal erosion, dunes, baked sun shadow and sky occlusion.
 export async function loadTerrain() {
@@ -11,7 +12,7 @@ export async function loadTerrain() {
   const H = new Float32Array(R * R), k = (meta.hmax - meta.hmin) / 65535;
   for (let i = 0; i < R * R; i++) H[i] = meta.hmin + (px[i * 4] * 256 + px[i * 4 + 1]) * k;
   const edge = (x, z) => { const e = Math.max(Math.abs(x), Math.abs(z)) / half; if (e < 0.8) return 1; const t = Math.min(1, (e - 0.8) / 0.2); return 1 - t * t * (3 - 2 * t) * 0.92; };
-  const height = (x, z) => {
+  const baseHeight = (x, z) => {
     let fx = (x + half) / cell - 0.5, fz = (z + half) / cell - 0.5;
     fx = Math.min(R - 1.001, Math.max(0, fx)); fz = Math.min(R - 1.001, Math.max(0, fz));
     const x0 = fx | 0, z0 = fz | 0, tx = fx - x0, tz = fz - z0, o = z0 * R + x0;
@@ -20,16 +21,65 @@ export async function loadTerrain() {
   const tex = (name) => new Promise((res) => new THREE.TextureLoader().load(`data/${name}.webp`, (t) => { t.flipY = false; t.colorSpace = THREE.NoColorSpace; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = 4; res(t); }));
   const [nTex, lTex] = await Promise.all([tex('terrain_n'), tex('terrain_l')]);
   const coord = (t) => Math.sign(t) * (0.5 * Math.abs(t) + 0.5 * Math.abs(t) ** 3) * half;
-  function geometry(N) {
-    const n1 = N + 1, pos = new Float32Array(n1 * n1 * 3), cs = new Float32Array(n1);
-    for (let i = 0; i < n1; i++) cs[i] = coord((i / N) * 2 - 1);
-    let q = 0;
-    for (let j = 0; j < n1; j++) for (let i = 0; i < n1; i++) { pos[q++] = cs[i]; pos[q++] = height(cs[i], cs[j]); pos[q++] = cs[j]; }
-    const idx = new Uint32Array(N * N * 6); q = 0;
-    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const a = j * n1 + i, b = a + 1, c = a + n1, d = c + 1; idx[q++] = a; idx[q++] = c; idx[q++] = b; idx[q++] = b; idx[q++] = c; idx[q++] = d; }
+  const height = (x, z) => baseHeight(x, z) + rockRelief(x, z);
+
+  function mesh(xs, zs, sample, hole) {
+    const nx = xs.length, nz = zs.length;
+    const pos = new Float32Array(nx * nz * 3);
+    const relief = new Float32Array(nx * nz);
+    const omitted = hole ? (hole.right - hole.left) * (hole.far - hole.near) : 0;
+    const indices = new Uint32Array(((nx - 1) * (nz - 1) - omitted) * 6);
+    let index = 0;
+    for (let j = 0; j < nz; j++) {
+      for (let i = 0; i < nx; i++) {
+        const k = j * nx + i, x = xs[i], z = zs[j], y = sample(x, z, i, j);
+        pos[k * 3] = x; pos[k * 3 + 1] = y; pos[k * 3 + 2] = z;
+        relief[k] = Math.min(1, Math.max(0, (y - baseHeight(x, z)) / 46));
+        if (i === nx - 1 || j === nz - 1) continue;
+        if (hole && i >= hole.left && i < hole.right && j >= hole.near && j < hole.far) continue;
+        indices[index++] = k; indices[index++] = k + nx; indices[index++] = k + 1;
+        indices[index++] = k + 1; indices[index++] = k + nx; indices[index++] = k + nx + 1;
+      }
+    }
     const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setIndex(new THREE.BufferAttribute(idx, 1));
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('aRelief', new THREE.BufferAttribute(relief, 1));
+    geo.setIndex(new THREE.BufferAttribute(indices, 1));
+    if (!hole) geo.computeVertexNormals();
     return geo;
+  }
+
+  function geometry(n) {
+    const axis = Array.from({ length: n + 1 }, (_, i) => coord(i / n * 2 - 1));
+    const left = axis.findIndex(v => v >= cliffBounds.west) - 1;
+    const right = axis.findIndex(v => v >= cliffBounds.east);
+    const near = axis.findIndex(v => v >= cliffBounds.north) - 1;
+    const far = axis.findIndex(v => v >= cliffBounds.south);
+    const step = n >= 500 ? 11 : 19;
+    const refine = (a, b) => {
+      const values = [];
+      for (let i = a; i < b; i++) {
+        const width = axis[i + 1] - axis[i], segments = Math.ceil(width / step);
+        for (let j = 0; j < segments; j++) values.push({ value: axis[i] + width * j / segments, i, t: j / segments });
+      }
+      values.push({ value: axis[b], i: b - 1, t: 1 });
+      return values;
+    };
+    const xx = refine(left, right), zz = refine(near, far);
+    const lerpHeight = (a, b, t) => a + (b - a) * t;
+    const patch = mesh(xx.map(v => v.value), zz.map(v => v.value), (x, z, i, j) => {
+      // Match the coarse mesh's straight boundary edges to the metre.
+      if (j === 0 || j === zz.length - 1) {
+        const a = xx[i];
+        return lerpHeight(baseHeight(axis[a.i], z), baseHeight(axis[a.i + 1], z), a.t);
+      }
+      if (i === 0 || i === xx.length - 1) {
+        const a = zz[j];
+        return lerpHeight(baseHeight(x, axis[a.i]), baseHeight(x, axis[a.i + 1]), a.t);
+      }
+      return height(x, z);
+    });
+    return { basin: mesh(axis, axis, baseHeight, { left, right, near, far }), patch };
   }
   return { H, R, half, cell, height, geometry, nTex, lTex };
 }

@@ -43,12 +43,12 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyH') { helpOn = !helpOn; $('hud').classList.toggle('hide', !helpOn); }
   if (e.code === 'KeyR') respawn();
   if (e.code === 'KeyT') { flight.assist = !flight.assist; sound.click(); }
-  if (e.code === 'KeyF') { look.tyaw = 0; look.tpitch = -0.06; }
+  if (e.code === 'KeyF') { look.tyaw = 0; look.tpitch = cockpitLook; }
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
 });
 addEventListener('keyup', (e) => { keys[e.code] = false; });
 addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
-function toggleView() { view = view === 'cockpit' ? 'chase' : 'cockpit'; look.tyaw = look.yaw = 0; look.tpitch = look.pitch = view === 'cockpit' ? -0.06 : 0.12; sound.click(); }
+function toggleView() { view = view === 'cockpit' ? 'chase' : 'cockpit'; look.tyaw = look.yaw = 0; look.tpitch = look.pitch = view === 'cockpit' ? cockpitLook : 0.12; sound.click(); }
 let dragging = false;
 canvas.addEventListener('mousedown', () => { if (!started) return; dragging = true; try { const p = canvas.requestPointerLock && canvas.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch (e) { /* refused */ } });
 addEventListener('mouseup', () => { dragging = false; });
@@ -102,6 +102,7 @@ let chaseDist = 26;
 const chaseYaw = { v: 0 };
 const headOff = new THREE.Vector3(), headVel = new THREE.Vector3();
 let fade = 0, fadeT = 1, time = 0, cabinSun = 1, sunVis = 1;
+const cockpitLook = -0.173;
 const tmpV = new THREE.Vector3(), tmpV2 = new THREE.Vector3(), tmpQ = new THREE.Quaternion(), tmpE = new THREE.Euler();
 
 function respawn() { flight.reset(); fade = 0; look.tyaw = look.yaw = 0; }
@@ -141,7 +142,7 @@ async function init() {
   $('loading').classList.add('hide'); $('begin').classList.remove('hide');
   if (coarse) { document.body.classList.add('touch'); bindTouch(); }
   $('begin').addEventListener('click', () => {
-    started = true; view = 'cockpit'; look.tyaw = look.yaw = 0; look.tpitch = look.pitch = -0.06; flight.reset(); sound.start(); $('intro').classList.add('gone'); $('hud').classList.remove('hide'); fadeT = 1;
+    started = true; view = 'cockpit'; look.tyaw = look.yaw = 0; look.tpitch = look.pitch = cockpitLook; flight.reset(); sound.start(); $('intro').classList.add('gone'); $('hud').classList.remove('hide'); fadeT = 1;
     setTimeout(() => { if (helpOn) { $('hud').classList.add('dim'); } }, 14000);
   });
   if (debug) { started = true; $('intro').classList.add('gone'); }
@@ -177,7 +178,7 @@ function placeCameras(dt) {
     camC.position.copy(tmpV2).applyMatrix4(craft.root.matrixWorld);
     tmpE.set(look.pitch, look.yaw, flight.rates.z * -0.02, 'YXZ'); tmpQ.setFromEuler(tmpE);
     camC.quaternion.copy(flight.quat).multiply(tmpQ);
-    camC.fov = 66 + Math.min(8, sp * 0.06);
+    camC.fov = 58 + Math.min(7, sp * 0.045);
   } else {
     // chase: yaw follows the aircraft with a soft spring; the mouse orbits
     let dy = flight.heading - chaseYaw.v; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); chaseYaw.v += dy * Math.min(1, dt * 2.4);
@@ -204,6 +205,7 @@ function render(dt) {
   Object.assign(state, { speed: flight.speed, alt: flight.pos.y, agl: flight.agl, vs: flight.vs, beat: flight.beat, power: flight.power, pitch: flight.pitch, roll: flight.roll, heading: flight.heading, headingDeg: -flight.heading * 180 / Math.PI, x: flight.pos.x, z: flight.pos.z, sweep: flight.sweep, fwd: Math.min(1, flight.fwdSpeed / 60), inPitch: inp.pitch, inRoll: inp.roll, inYaw: inp.yaw, inLift: inp.lift, sun: sunVis, cabinSun, assist: flight.assist, crashed: flight.crashed });
   craft.update(dt, state);
   craft.setInside(view === 'cockpit');
+  acScene.environmentIntensity = view === 'cockpit' ? 0.63 : 0.88;
   sound.update(state, view === 'cockpit');
   // focus of the near shadow map: ahead of the camera, on the ground
   tmpV.set(0, 0, -1).applyQuaternion(camW.quaternion); tmpV2.copy(camW.position).addScaledVector(tmpV, 150); tmpV2.y = Math.min(tmpV2.y, 220);
@@ -217,7 +219,7 @@ function render(dt) {
   const onScreen = tmpV.z < 1 && Math.abs(tmpV.x) < 1.3 && Math.abs(tmpV.y) < 1.3 ? 1 : 0;
   fu.sunVis.value += (onScreen * sunVis - fu.sunVis.value) * Math.min(1, dt * 6);
   // exposure: the pilot's eye opens up slightly in shade
-  const expT = 0.71 + 0.19 * (1 - sunVis);
+  const expT = 0.78 + 0.105 * (1 - sunVis);
   post.exposure += (expT - post.exposure) * Math.min(1, dt * (expT < post.exposure ? 2.5 : 1.0));
 
   renderer.setRenderTarget(post.main); renderer.clear();
@@ -231,7 +233,7 @@ function frame(now) {
   const raw = now - last; last = now;
   const dt = Math.min(0.05, raw / 1000);
   if (started && !paused) simulate(dt); else if (flight) { // idle orbit behind the title
-    flight.step(1 / 120, { pitch: 0, roll: 0.0, yaw: 0, lift: 0, boost: 0 }); if (flight.crashed || flight.pos.z < 2300) flight.reset();
+    flight.step(1 / 120, { pitch: 0, roll: 0.0, yaw: 0, lift: 0, boost: 0 }); if (flight.crashed || flight.pos.z < 2730) flight.reset();
   }
   placeCameras(dt);
   render(dt);
@@ -243,8 +245,8 @@ function frame(now) {
 // debug hooks used by the headless frame checks
 window.__shot = (o) => {
   if (o.pos) { flight.pos.set(...o.pos); flight.quat.setFromEuler(new THREE.Euler(o.pitch || 0, o.yaw || 0, o.roll || 0, 'YXZ')); flight.vel.set(0, 0, -(o.speed ?? 40)).applyQuaternion(flight.quat); flight.speed = o.speed ?? 40; flight.fwdSpeed = flight.speed; flight.pitch = o.pitch || 0; flight.roll = o.roll || 0; flight.heading = o.yaw || 0; flight.agl = flight.pos.y - 2.2 - world.groundHeight(flight.pos.x, flight.pos.z); }
-  view = o.view || 'cockpit'; look.yaw = look.tyaw = o.lookYaw || 0; look.pitch = look.tpitch = o.lookPitch ?? -0.06; chaseYaw.v = (o.yaw || 0) + (o.orbit || 0); if (o.dist) chaseDist = o.dist;
-  sunVis = world.sunAt(flight.pos); post.exposure = 0.66 + 0.22 * (1 - sunVis); fade = fadeT = 1; headOff.set(0, 0, 0);
+  view = o.view || 'cockpit'; look.yaw = look.tyaw = o.lookYaw || 0; look.pitch = look.tpitch = o.lookPitch ?? cockpitLook; chaseYaw.v = (o.yaw || 0) + (o.orbit || 0); if (o.dist) chaseDist = o.dist;
+  sunVis = world.sunAt(flight.pos); post.exposure = 0.78 + 0.105 * (1 - sunVis); fade = fadeT = 1; headOff.set(0, 0, 0);
   for (let i = 0; i < (o.frames || 3); i++) { placeCameras(0.016); if (o.fov) { camC.fov = camW.fov = o.fov; camC.updateProjectionMatrix(); camW.updateProjectionMatrix(); } render(0.016); }
   return canvas.toDataURL('image/jpeg', 0.92);
 };

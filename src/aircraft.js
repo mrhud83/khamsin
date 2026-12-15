@@ -6,7 +6,7 @@ import { SUN_DIR } from './world.js';
 
 // Cabin coordinates: floor at y = 0, pilot eye at (0, 1.12, 0), nose toward -z. Metres.
 const BODY_OFFSET = v3(0, -1.0, -3.0);
-export const EYE_LOCAL = v3(0, 1.12, 0).add(BODY_OFFSET);
+export const EYE_LOCAL = v3(0, 1.09, 0.115).add(BODY_OFFSET);
 
 const RINGS = [
   { z: 1.0, a: [1.22, 0.74], b: [1.20, 1.50], c: [0.62, 1.92], ch: [1.12, 0.12], k: [0.55, -0.30], fl: 1.02 },
@@ -215,7 +215,7 @@ function glassMaterial(envCube, dirt) {
         vec3 d1 = texture(uDirt, duv*0.85).rgb, d2 = texture(uDirt, duv*2.7 + 0.31).rgb;
         float edge = min(min(vUv.x, 1.0 - vUv.x), min(vUv.y, 1.0 - vUv.y));
         float seal = 1.0 - smoothstep(0.005, 0.092, edge + d1.r*0.045);
-        float film = d1.r*0.21 + d2.r*0.12 + 0.48*seal;
+        float film = d1.r*0.14 + d2.r*0.08 + 0.40*seal;
         float scratches = (d2.g*0.55 + d1.g*0.35);
         float speck = smoothstep(0.48, 0.87, d1.b)*0.16;
         float toSun = max(dot(-V, uSunDir), 0.0);
@@ -242,7 +242,8 @@ export function buildAircraft(renderer, envCube, quality) {
   const mats = {
     hull: std({ map: skin, normalMap: paintSet.normalMap, roughnessMap: null }, { color: 0xe6dfd2, rough: 0.66, metal: 0.3, uv: 2.4, env: 0.5, ns: 0.8 }),
     hullDark: std(dark, { color: 0x8c8478, rough: 0.8, metal: 0.7, uv: 0.7, env: 0.9 }),
-    frame: std(paintSet, { color: 0x5d5950, rough: 0.91, metal: 0.26, uv: 0.45, env: 0.42, ns: 0.42 }),
+    frame: std(paintSet, { color: 0x514b41, rough: 0.91, metal: 0.24, uv: 0.45, env: 0.50, ns: 0.31 }),
+    trim: std(brushed, { color: 0x777063, rough: 0.71, metal: 0.81, uv: 0.28, env: 0.74, ns: 0.28 }),
     steel: std(brushed, { color: 0xa7a39a, rough: 0.82, metal: 0.87, uv: 0.24, env: 0.70, ns: 0.42 }),
     black: std(plastic, { color: 0xffffff, rough: 0.9, metal: 0.1, uv: 0.35, env: 0.8 }),
     panel: std(paintSet, { color: 0x514e47, rough: 0.96, metal: 0.17, uv: 0.34, env: 0.41, ns: 0.38 }),
@@ -291,8 +292,15 @@ export function buildAircraft(renderer, envCube, quality) {
   const strut = (a, b, w = 0.058, h = 0.07) => {
     const mid = a.clone().add(b).multiplyScalar(0.5);
     const up = axisAt(mid);
-    const f = kit.beam('frame', a, b, w, h, up, 0.012, h / 2 - 0.014);
-    // bolt heads along the inner face
+    const f = kit.beam('frame', a, b, w, h, up, 0.008, h / 2 - 0.014);
+    // Inner pressure strip and inset seal run the length of the extrusion.
+    const start = a.clone().lerp(b, 0.021), end = b.clone().lerp(a, 0.021);
+    const flange = f.xa.clone().multiplyScalar(w * 0.31);
+    const lip = f.ya.clone().multiplyScalar(h - 0.018);
+    kit.beam('trim', start.clone().add(flange).add(lip), end.clone().add(flange).add(lip), 0.012, 0.009, up, 0.002);
+    flange.multiplyScalar(-1);
+    kit.beam('rubber', start.add(flange).add(lip), end.add(flange).add(lip), 0.014, 0.010, up, 0.002);
+    // Recessed fasteners are dull at the centre and catch light on their shoulders.
     const n = Math.floor(f.len / 0.19);
     for (let i = 1; i < n; i++) {
       const p = a.clone().lerp(b, i / n).addScaledVector(f.ya, h - 0.012);
@@ -300,24 +308,27 @@ export function buildAircraft(renderer, envCube, quality) {
       kit.push('steel', new THREE.CylinderGeometry(0.0065, 0.0075, 0.006, 6), m);
     }
   };
-  const node = (p) => { const up = axisAt(p).normalize(); const q = p.clone().addScaledVector(up, 0.03); kit.sph('frame', 0.05, q.x, q.y, q.z, 1, 1, 1, 10); };
+  const node = (p) => {
+    const up = axisAt(p).normalize(), q = p.clone().addScaledVector(up, 0.044);
+    kit.box('frame', 0.103, 0.065, 0.108, q.x, q.y, q.z, 0, 0, Math.atan2(-up.x, up.y), 0.014);
+  };
 
   // Few, heavy members: two full hoops behind the pilot's shoulders, then long unbroken side glass running forward
   // to a pair of deep pillars that carry a tall, narrow windscreen. The side panes crease without a frame.
-  const HV = 0.105, HH = 0.085;
+  const HV = 0.124, HH = 0.093;
   for (const s of [1, -1]) {
     for (let i = 0; i < 3; i++) {
       const A = RINGS[i], B = RINGS[i + 1], open = i >= 1;
       pane([P(A, 'a', s), P(B, 'a', s), P(B, 'b', s), P(A, 'b', s)], !open);
       pane([P(A, 'b', s), P(B, 'b', s), P(B, 'c', s), P(A, 'c', s)], !open);
-      strut(P(A, 'a', s), P(B, 'a', s), 0.09, 0.08); strut(P(A, 'c', s), P(B, 'c', s), 0.10, 0.085);
+      strut(P(A, 'a', s), P(B, 'a', s), 0.09, 0.08); strut(P(A, 'c', s), P(B, 'c', s), 0.151, 0.098);
       if (!open) strut(P(A, 'b', s), P(B, 'b', s));
     }
     const R3 = RINGS[3], lo = v3(NOSE.lo[0] * s, NOSE.lo[1], NOSE.z), hi = v3(NOSE.hi[0] * s, NOSE.hi[1], NOSE.z);
     // quarter panes between the last ring and the pillar
     pane([P(R3, 'a', s), lo, hi, P(R3, 'b', s)], false);
     pane([P(R3, 'b', s), hi, P(R3, 'c', s)], false);
-    strut(P(R3, 'a', s), lo, 0.09, 0.08); strut(P(R3, 'c', s), hi, 0.10, 0.085);
+    strut(P(R3, 'a', s), lo, 0.09, 0.08); strut(P(R3, 'c', s), hi, 0.14, 0.096);
     strut(lo, hi, HV, HH);                                                   // the windscreen pillar
     // chin window, continuous with the side glass
     pane([P(RINGS[2], 'a', s), P(R3, 'a', s), P(R3, 'ch', s), P(RINGS[2], 'ch', s)], false);
@@ -329,7 +340,7 @@ export function buildAircraft(renderer, envCube, quality) {
   for (let i = 1; i < 3; i++) pane([P(RINGS[i], 'c', -1), P(RINGS[i], 'c', 1), P(RINGS[i + 1], 'c', 1), P(RINGS[i + 1], 'c', -1)]);
   pane([P(RINGS[3], 'c', -1), P(RINGS[3], 'c', 1), v3(NOSE.hi[0], NOSE.hi[1], NOSE.z), v3(-NOSE.hi[0], NOSE.hi[1], NOSE.z)]);
   pane([v3(-NOSE.lo[0], NOSE.lo[1], NOSE.z), v3(NOSE.lo[0], NOSE.lo[1], NOSE.z), v3(NOSE.hi[0], NOSE.hi[1], NOSE.z), v3(-NOSE.hi[0], NOSE.hi[1], NOSE.z)]);
-  for (const r of RINGS) strut(P(r, 'c', -1), P(r, 'c', 1), 0.10, 0.085);
+  for (const r of RINGS) strut(P(r, 'c', -1), P(r, 'c', 1), 0.143, 0.096);
   strut(v3(-NOSE.hi[0], NOSE.hi[1], NOSE.z), v3(NOSE.hi[0], NOSE.hi[1], NOSE.z), 0.10, 0.085);
   strut(v3(-NOSE.lo[0], NOSE.lo[1], NOSE.z), v3(NOSE.lo[0], NOSE.lo[1], NOSE.z), 0.10, 0.085);
   // sensor boss under the windscreen
@@ -432,7 +443,7 @@ export function buildAircraft(renderer, envCube, quality) {
   const needles = {}; let ball, mfdMesh;
   const dyn = [];   // dynamic meshes added to `panel`
   kit.with(panelM, () => {
-    kit.box('panel', 0.60, 0.33, 0.15, 0, 0, 0, 0, 0, 0, 0.015);
+    kit.box('panel', 0.62, 0.35, 0.18, 0, -0.005, -0.01, 0, 0, 0, 0.021);
     kit.box('black', 0.57, 0.30, 0.012, 0, 0, 0.078, 0, 0, 0, 0.004);
     // A rolled lip, binding and tied-down duct behind the instrument hood.
     kit.box('leatherB', 0.64, 0.032, 0.29, 0, 0.175, 0.045, 0.10, 0, 0, 0.014);
@@ -580,7 +591,14 @@ export function buildAircraft(renderer, envCube, quality) {
     const pg = new THREE.Group(); pg.position.set(s * 0.2, 0.06, -1.62);
     const arm = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.26, 0.02), mats.steel); arm.position.y = 0.13; pg.add(arm);
     const pad = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.14, 0.02), mats.rubber); pad.position.set(0, 0.26, 0.02); pad.rotation.x = -0.35; pg.add(pad);
-    boxUV(arm.geometry.toNonIndexed(), 0.3);
+    arm.geometry = arm.geometry.toNonIndexed();
+    boxUV(arm.geometry, 0.24);
+    for (let i = 0; i < 5; i++) {
+      const tread = new THREE.Mesh(new THREE.BoxGeometry(0.101, 0.006, 0.004), mats.trim);
+      tread.position.set(0, 0.21 + i * 0.025, 0.027 - (i - 2) * 0.0085);
+      tread.rotation.x = pad.rotation.x;
+      pg.add(tread);
+    }
     pg.traverse((o) => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; } });
     body.add(pg); pedals.push(pg);
   }
@@ -590,12 +608,30 @@ export function buildAircraft(renderer, envCube, quality) {
     kit.box('panel', 0.12, 0.05, 0.16, x, 0.03, -0.62, 0, 0, 0, 0.012); kit.cyl('steel', 0.03, 0.03, 0.16, x, 0.075, -0.62, 0, 0, Math.PI / 2, 12);
     const g = new THREE.Group(); g.position.set(x, 0.075, -0.62);
     const add = (geo, mat, px, py, pz, rz = 0, rx = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(px, py, pz); m.rotation.set(rx, 0, rz); g.add(m); return m; };
-    add(new THREE.BoxGeometry(0.05, 0.66, 0.035), mats.frame, 0, 0.33, 0);
-    add(new THREE.BoxGeometry(0.03, 0.5, 0.012), mats.steel, 0, 0.33, -0.024);
-    add(new THREE.CylinderGeometry(0.04, 0.04, 0.09, 14), mats.frame, 0, 0.69, 0, Math.PI / 2);
-    add(new THREE.CylinderGeometry(0.031, 0.031, 0.25, 16), mats.rubber, -sx * 0.16, 0.69, 0, Math.PI / 2);
-    for (let i = 0; i < 5; i++) add(new THREE.TorusGeometry(0.031, 0.004, 6, 16), mats.black, -sx * (0.07 + i * 0.045), 0.69, 0, 0, 0).rotation.y = Math.PI / 2;
-    add(new THREE.CylinderGeometry(0.037, 0.037, 0.03, 14), mats.steel, -sx * 0.295, 0.69, 0, Math.PI / 2);
+    const lever = new THREE.Shape();
+    lever.moveTo(-0.047, 0.03);
+    for (const [u, v] of [[0.045, 0.03], [0.040, 0.21], [0.021, 0.46],
+      [0.030, 0.631], [0.047, 0.669], [-0.043, 0.67], [-0.034, 0.482], [-0.051, 0.22]]) lever.lineTo(u, v);
+    lever.closePath();
+    const profile = new THREE.ExtrudeGeometry(lever, {
+      depth: 0.039, bevelEnabled: true, bevelSize: 0.006, bevelThickness: 0.006, bevelSegments: 2,
+    });
+    boxUV(profile, 0.28);
+    add(profile, mats.frame, 0, 0, -0.021);
+    add(new THREE.BoxGeometry(0.025, 0.37, 0.009), mats.trim, -0.011, 0.34, 0.022, -0.023);
+    for (const y of [0.15, 0.24, 0.54, 0.62]) {
+      add(new THREE.CylinderGeometry(0.012, 0.014, 0.009, 10), mats.steel, -0.005, y, 0.031, 0, Math.PI / 2);
+    }
+    add(new THREE.CylinderGeometry(0.041, 0.041, 0.092, 24), mats.frame, 0, 0.69, 0, Math.PI / 2);
+    add(new THREE.CylinderGeometry(0.031, 0.032, 0.25, 24), mats.rubber, -sx * 0.16, 0.69, 0, Math.PI / 2);
+    for (let i = 0; i < 13; i++) {
+      const rib = add(new THREE.TorusGeometry(0.0305, 0.0019, 5, 24), mats.rubber, -sx * (0.064 + i * 0.017), 0.69, 0);
+      rib.rotation.y = Math.PI / 2;
+    }
+    for (const u of [0.049, 0.276]) {
+      add(new THREE.CylinderGeometry(0.037, 0.034, 0.023, 24), mats.trim, -sx * u, 0.69, 0, Math.PI / 2);
+    }
+    add(new THREE.CylinderGeometry(0.038, 0.036, 0.028, 24), mats.frame, -sx * 0.295, 0.69, 0, Math.PI / 2);
     add(new THREE.CylinderGeometry(0.008, 0.008, 0.01, 10), grip ? mats.lampR : mats.lampA, -sx * 0.05, 0.735, 0.005);
     add(new THREE.BoxGeometry(0.012, 0.03, 0.05), mats.red, -sx * 0.1, 0.675, -0.045);
     g.traverse((o) => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; } });
@@ -667,9 +703,9 @@ export function buildAircraft(renderer, envCube, quality) {
   const built = kit.build(mats, body);
   bakeContactShade(built);
   for (const [name, wear, dust] of [
-    ['frame', 0.37, 0.33], ['panel', 0.24, 0.37], ['steel', 0.15, 0.22],
+    ['frame', 0.31, 0.23], ['panel', 0.20, 0.29], ['steel', 0.15, 0.22], ['trim', 0.12, 0.13],
     ['black', 0.0, 0.23], ['floor', 0.10, 0.62], ['leatherB', 0.0, 0.16],
-  ]) finishCabinMaterial(built[name].material, wear, dust);
+  ]) if (built[name]) finishCabinMaterial(built[name].material, wear, dust);
 
   // glass panes as one mesh
   {
@@ -742,7 +778,12 @@ export function buildAircraft(renderer, envCube, quality) {
     g.fillStyle = 'rgba(196,120,40,0.8)'; g.fillRect(2010, 0, 38, 256);       // tip band
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
   })();
-  const wingMat = new THREE.MeshStandardMaterial({ map: wingTex, roughness: 0.6, metalness: 0.35, envMapIntensity: 0.5, side: THREE.DoubleSide });
+  const wingNormal = brushed.normalMap.clone();
+  wingNormal.repeat.set(5, 1);
+  const wingMat = new THREE.MeshStandardMaterial({
+    map: wingTex, normalMap: wingNormal, normalScale: new THREE.Vector2(0.25, 0.34),
+    roughness: 0.58, metalness: 0.48, envMapIntensity: 0.66, side: THREE.DoubleSide,
+  });
   const ghostMat = wingMat.clone(); ghostMat.transparent = true; ghostMat.opacity = 0.13; ghostMat.depthWrite = false; ghostMat.side = THREE.DoubleSide;
   const wings = [];
   const NG = Math.min(3, quality.wingGhosts);
@@ -802,7 +843,7 @@ export function buildAircraft(renderer, envCube, quality) {
     pedals[0].rotation.x = s.inYaw * 0.2; pedals[1].rotation.x = -s.inYaw * 0.2;
     // lighting response
     glassMat.uniforms.uSunVis.value = s.sun;
-    bounce.intensity = 0.08 + 0.78 * s.sun * s.cabinSun;
+    bounce.intensity = 0.055 + 1.12 * s.sun * s.cabinSun;
   }
   function setInside(v) { glassMat.uniforms.uInside.value = v ? 1 : 0; }
   return { root, body, update, setInside, glassMat, mats, built, phaseRef: () => phase };
