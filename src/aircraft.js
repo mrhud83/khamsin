@@ -14,7 +14,7 @@ const RINGS = [
   { z: -1.65, a: [0.96, 0.305], b: [0.96, 1.26], c: [0.50, 1.62], ch: [0.95, 0.12], k: [0.45, -0.24], fl: 0.82 },
   { z: -2.2, a: [0.67, 0.218], b: [0.70, 1.14], c: [0.36, 1.52], ch: [0.68, 0.13], k: [0.32, -0.14], fl: 0.56 },
 ];
-const INSTRUMENT = { y: 0.86, z: -1.42, scale: 0.62 };
+const INSTRUMENT = { y: 0.733, z: -1.42, scale: 0.62 };
 const NOSE = { z: -2.72, lo: [0.34, 0.26], hi: [0.31, 1.30], k: [0.18, 0.06] };
 const P = (r, key, s = 1) => v3(r[key][0] * s, r[key][1], r.z);
 
@@ -539,7 +539,7 @@ export function buildAircraft(renderer, envCube, quality) {
     for (const x of [-0.118, 0.118]) { kit.cyl('black', 0.014, 0.016, 0.018, x, -0.105, 0.094, Math.PI / 2, 0, 0, 14); kit.box('steel', 0.003, 0.012, 0.002, x, -0.099, 0.1035); }
   });
   // pedestal and knee panel
-  kit.box('frame', 0.155, 0.73, 0.13, 0, 0.43, -1.39, -0.11, 0, 0, 0.014);
+  kit.box('frame', 0.155, 0.64, 0.13, 0, 0.35, -1.50, -0.08, 0, 0, 0.014);
   kit.box('panel', 0.232, 0.029, 0.39, 0, 0.028, -1.27, 0, 0, 0, 0.007);
   kit.box('panel', 0.192, 0.325, 0.018, 0, 0.265, -1.21, 0.22, 0, 0, 0.008);
   for (const s of [-1, 1]) {
@@ -562,7 +562,7 @@ export function buildAircraft(renderer, envCube, quality) {
   });
   // conduit from binnacle down the pedestal
   for (const s of [-1, 1]) {
-    kit.tube('rubber', [v3(s*0.10, 0.77, -1.41), v3(s*0.12, 0.59, -1.46),
+    kit.tube('rubber', [v3(s*0.10, 0.68, -1.45), v3(s*0.12, 0.55, -1.46),
       v3(s*0.11, 0.19, -1.41), v3(s*0.21, 0.04, -1.38)], 0.011, 7, 20);
   }
 
@@ -663,7 +663,7 @@ export function buildAircraft(renderer, envCube, quality) {
     });
     boxUV(profile, 0.28);
     add(profile, mats.frame, 0, 0, -0.021);
-    add(new THREE.BoxGeometry(0.018, 0.42, 0.011), mats.trim, -0.015, 0.355, 0.022, -0.026);
+    const spine = add(new THREE.BoxGeometry(0.018, 0.42, 0.011), mats.trim, -0.015, 0.355, 0.022, -0.026);
     add(new THREE.CylinderGeometry(0.047, 0.049, 0.026, 24), mats.trim, 0, 0.105, 0.022, 0, Math.PI / 2);
     add(new THREE.CylinderGeometry(0.023, 0.027, 0.029, 16), mats.frame, 0, 0.105, 0.041, 0, Math.PI / 2);
     for (const y of [0.15, 0.24, 0.54, 0.62]) {
@@ -681,6 +681,9 @@ export function buildAircraft(renderer, envCube, quality) {
     add(new THREE.CylinderGeometry(0.038, 0.036, 0.028, 24), mats.frame, -sx * 0.295, 0.69, 0, Math.PI / 2);
     add(new THREE.CylinderGeometry(0.008, 0.008, 0.01, 10), grip ? mats.lampR : mats.lampA, -sx * 0.05, 0.735, 0.005);
     add(new THREE.BoxGeometry(0.012, 0.03, 0.05), mats.red, -sx * 0.1, 0.675, -0.045);
+    for (const part of g.children) part.position.y *= 0.85;
+    profile.scale(1, 0.85, 1);
+    spine.geometry.scale(1, 0.85, 1);
     g.traverse((o) => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; } });
     body.add(g); return g;
   };
@@ -851,7 +854,7 @@ export function buildAircraft(renderer, envCube, quality) {
   const bounce = new THREE.PointLight(0xeac495, 0, 3.1, 2);
   bounce.position.set(0.25, 0.36, -1.68); body.add(bounce);
   const glow = new THREE.PointLight(0xffac63, 0.025, 0.72, 2);
-  glow.position.set(0, 0.84, -1.24); body.add(glow);
+  glow.position.set(0, 0.72, -1.24); body.add(glow);
 
   let phase = 0;
   const qa = new THREE.Quaternion(), ea = new THREE.Euler();
