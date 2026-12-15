@@ -1,0 +1,95 @@
+import * as THREE from 'three';
+
+const FS_VERT = `out vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
+
+function pass(frag, uniforms) {
+  return new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: FS_VERT, fragmentShader: frag, uniforms, depthTest: false, depthWrite: false });
+}
+
+export class Post {
+  constructor(renderer, quality) {
+    this.r = renderer; this.q = quality;
+    this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), null);
+    this.quad.frustumCulled = false;
+    this.scene = new THREE.Scene(); this.scene.add(this.quad);
+    this.cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    this.exposure = 0.78;
+    this.down = pass(`precision highp float; in vec2 vUv; out vec4 o; uniform sampler2D t; uniform vec2 px; uniform float first;
+      void main(){
+        vec3 a = texture(t, vUv + px*vec2(-1,-1)).rgb, b = texture(t, vUv + px*vec2(1,-1)).rgb, c = texture(t, vUv + px*vec2(-1,1)).rgb, d = texture(t, vUv + px*vec2(1,1)).rgb;
+        if (first > 0.5) { // soft knee + firefly clamp on the first downsample
+          a = min(a, vec3(40.0)); b = min(b, vec3(40.0)); c = min(c, vec3(40.0)); d = min(d, vec3(40.0));
+          float wa = 1.0/(1.0+dot(a,vec3(.3))), wb = 1.0/(1.0+dot(b,vec3(.3))), wc = 1.0/(1.0+dot(c,vec3(.3))), wd = 1.0/(1.0+dot(d,vec3(.3)));
+          o = vec4((a*wa+b*wb+c*wc+d*wd)/(wa+wb+wc+wd), 1.0);
+        } else o = vec4((a+b+c+d)*0.25, 1.0);
+      }`, { t: { value: null }, px: { value: new THREE.Vector2() }, first: { value: 0 } });
+    this.up = pass(`precision highp float; in vec2 vUv; out vec4 o; uniform sampler2D t; uniform sampler2D base; uniform vec2 px; uniform float mixk;
+      void main(){
+        vec3 s = texture(t, vUv).rgb*4.0;
+        s += (texture(t, vUv+px*vec2(2,0)).rgb + texture(t, vUv-px*vec2(2,0)).rgb + texture(t, vUv+px*vec2(0,2)).rgb + texture(t, vUv-px*vec2(0,2)).rgb)*2.0;
+        s += texture(t, vUv+px*vec2(1.5,1.5)).rgb + texture(t, vUv+px*vec2(-1.5,1.5)).rgb + texture(t, vUv+px*vec2(1.5,-1.5)).rgb + texture(t, vUv+px*vec2(-1.5,-1.5)).rgb;
+        o = vec4(mix(texture(base, vUv).rgb, s/16.0, mixk), 1.0);
+      }`, { t: { value: null }, base: { value: null }, px: { value: new THREE.Vector2() }, mixk: { value: 0.6 } });
+    this.final = pass(`precision highp float; in vec2 vUv; out vec4 o;
+      uniform sampler2D t; uniform sampler2D bloom; uniform float exposure; uniform float time; uniform vec2 res; uniform float fade; uniform vec2 sunUv; uniform float sunVis;
+      vec3 film(vec3 x){ return clamp(x*(2.51*x+0.03)/(x*(2.43*x+0.59)+0.14), 0.0, 1.0); }
+      float h(vec2 p){ vec3 p3 = fract(vec3(p.xyx)*0.1031); p3 += dot(p3, p3.yzx+33.33); return fract((p3.x+p3.y)*p3.z); }
+      void main(){
+        vec2 c = vUv - 0.5; float r2 = dot(c, c);
+        vec2 uv = 0.5 + c*(1.0 + 0.018*r2);             // slight barrel
+        vec2 ca = c*r2*0.006;                           // fringing only toward the corners
+        vec3 col = vec3(texture(t, uv + ca).r, texture(t, uv).g, texture(t, uv - ca).b);
+        vec3 bl = texture(bloom, uv).rgb;
+        col = mix(col, bl, 0.055) + bl*0.03;
+        // veiling glare and a faint ghost when the sun is in frame
+        vec2 sd = (uv - sunUv)*vec2(res.x/res.y, 1.0);
+        col += vec3(1.0, 0.78, 0.5)*sunVis*(0.09/(1.0 + 26.0*dot(sd, sd)));
+        vec2 g = (uv - (1.0 - sunUv))*vec2(res.x/res.y, 1.0);
+        col += vec3(0.5, 0.75, 0.6)*sunVis*0.012*smoothstep(0.012, 0.0, abs(length(g) - 0.07));
+        col *= exposure;
+        col *= 1.0 - 0.42*smoothstep(0.12, 0.85, r2*2.0);
+        col = film(col);
+        float l0 = dot(col, vec3(0.3, 0.59, 0.11));
+        col = mix(col, vec3(l0), 0.14);
+        col *= mix(vec3(0.94, 1.0, 1.04), vec3(1.04, 1.0, 0.93), smoothstep(0.05, 0.6, l0));
+        col = pow(col, vec3(1.0/2.2));
+        float lum = dot(col, vec3(0.3, 0.59, 0.11));
+        col += (h(gl_FragCoord.xy + fract(time)*97.0) - 0.5)*0.028*(1.0 - 0.7*lum);
+        o = vec4(col*fade, 1.0);
+      }`, { t: { value: null }, bloom: { value: null }, exposure: { value: 1 }, time: { value: 0 }, res: { value: new THREE.Vector2() }, fade: { value: 1 }, sunUv: { value: new THREE.Vector2(0.5, 0.5) }, sunVis: { value: 0 } });
+    this.resize(1, 1);
+  }
+  resize(w, h) {
+    this.w = w; this.h = h;
+    if (this.main) { this.main.dispose(); this.chain.forEach((c) => c.dispose()); this.ups.forEach((c) => c.dispose()); }
+    const opt = { type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false };
+    this.main = new THREE.WebGLRenderTarget(w, h, { ...opt, depthBuffer: true, samples: this.q.msaa });
+    this.chain = []; this.ups = [];
+    let cw = w, chh = h;
+    for (let i = 0; i < 6; i++) {
+      cw = Math.max(2, cw >> 1); chh = Math.max(2, chh >> 1);
+      this.chain.push(new THREE.WebGLRenderTarget(cw, chh, opt));
+      this.ups.push(new THREE.WebGLRenderTarget(cw, chh, opt));
+    }
+    this.final.uniforms.res.value.set(w, h);
+  }
+  blit(mat, target) { this.quad.material = mat; this.r.setRenderTarget(target); this.r.render(this.scene, this.cam); }
+  render(time, fade) {
+    const r = this.r;
+    let src = this.main.texture, sw = this.w, sh = this.h;
+    for (let i = 0; i < this.chain.length; i++) {
+      const u = this.down.uniforms; u.t.value = src; u.px.value.set(0.5 / sw, 0.5 / sh); u.first.value = i === 0 ? 1 : 0;
+      this.blit(this.down, this.chain[i]);
+      src = this.chain[i].texture; sw = this.chain[i].width; sh = this.chain[i].height;
+    }
+    let low = this.chain[this.chain.length - 1].texture;
+    for (let i = this.chain.length - 2; i >= 0; i--) {
+      const u = this.up.uniforms; u.t.value = low; u.base.value = this.chain[i].texture;
+      u.px.value.set(1 / this.chain[i + 1].width, 1 / this.chain[i + 1].height);
+      this.blit(this.up, this.ups[i]); low = this.ups[i].texture;
+    }
+    const f = this.final.uniforms; f.t.value = this.main.texture; f.bloom.value = low; f.exposure.value = this.exposure; f.time.value = time; f.fade.value = fade;
+    this.blit(this.final, null);
+    r.setRenderTarget(null);
+  }
+}

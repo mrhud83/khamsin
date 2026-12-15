@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Khamsin — desert citadel flight</title>
+<meta name="claude:search" content="Khamsin is a browser flight simulation: pilot a dragonfly-winged aircraft around a vast stepped sandstone citadel in a mountain-ringed desert. Fly from a detailed glazed cockpit with working instruments or from an outside chase view. Photoreal 3D, three.js, WebGL, ornithopter-style flapping-wing flying game.">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="intro">
+  <div class="card">
+    <p class="kicker">Flight over the citadel</p>
+    <h1>Khamsin</h1>
+    <p class="lede">A four-winged desert flyer, a glass cockpit, and a sandstone citadel in a ring of mountains. Fly it from the seat or from outside.</p>
+    <div class="keys">
+      <div><b>W S</b><span>nose down / up</span></div>
+      <div><b>A D</b><span>bank left / right</span></div>
+      <div><b>Q E</b><span>turn on the spot</span></div>
+      <div><b>Space · X</b><span>climb / descend</span></div>
+      <div><b>Shift</b><span>fold wings and dash</span></div>
+      <div><b>Mouse</b><span>look around (click first)</span></div>
+      <div><b>C</b><span>cockpit / outside view</span></div>
+      <div><b>F · R · T · H</b><span>look ahead, restart, stabiliser, hints</span></div>
+    </div>
+    <div id="loading"><div class="track"><div id="bar"></div></div><p id="stage">Starting</p></div>
+    <button id="begin" class="hide">Take the controls</button>
+  </div>
+</div>
+<div id="hud" class="hide">W S pitch · A D bank · Q E turn · Space / X climb, descend · Shift dash · C view · H hide</div>
+<div id="touchui">
+  <div id="stick"><div id="knob"></div></div>
+  <div id="btns"><button id="bView">View</button><button id="bBoost">Dash</button><button id="bUp">Up</button><button id="bDown">Down</button></div>
+</div>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>

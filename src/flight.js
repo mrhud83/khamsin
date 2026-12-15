@@ -1,0 +1,100 @@
+import * as THREE from 'three';
+
+const G = 9.81;
+const GEAR = 2.2;           // metres from the reference point down to the landing pads
+const _f = new THREE.Vector3(), _u = new THREE.Vector3(), _r = new THREE.Vector3(), _a = new THREE.Vector3(), _vb = new THREE.Vector3();
+const _dq = new THREE.Quaternion(), _e = new THREE.Euler(), _qi = new THREE.Quaternion(), _qt = new THREE.Quaternion();
+const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+
+// A flapping-wing craft flies like a helicopter at low speed and like a heavy, stable aeroplane fast.
+export class Flight {
+  constructor(groundHeight) {
+    this.ground = groundHeight;
+    this.pos = new THREE.Vector3(); this.vel = new THREE.Vector3(); this.quat = new THREE.Quaternion();
+    this.rates = new THREE.Vector3();        // x pitch, y yaw, z roll (body, rad/s)
+    this.accelBody = new THREE.Vector3();
+    this.assist = true;
+    this.reset();
+  }
+  reset() {
+    this.pos.set(-820, 300, 3800); this.quat.setFromEuler(_e.set(0, 0.14, 0, 'YXZ'));
+    this.vel.set(0, 0, -46).applyQuaternion(this.quat); this.rates.set(0, 0, 0);
+    this.power = 0.45; this.beat = 7; this.sweep = 0; this.onGround = false; this.crashed = false; this.crashT = 0;
+    this.pitch = 0; this.roll = 0; this.heading = 0; this.vs = 0; this.speed = 46; this.agl = 200; this.fwdSpeed = 46; this.hardLanding = 0;
+  }
+  step(dt, inp) {
+    if (this.crashed) { this.crashT += dt; this.vel.multiplyScalar(Math.max(0, 1 - 3 * dt)); this.beat += (0 - this.beat) * Math.min(1, dt * 2); return; }
+    const q = this.quat;
+    _f.set(0, 0, -1).applyQuaternion(q); _u.set(0, 1, 0).applyQuaternion(q); _r.set(1, 0, 0).applyQuaternion(q);
+    _e.setFromQuaternion(q, 'YXZ'); this.pitch = _e.x; this.roll = _e.z; this.heading = _e.y;
+    this.fwdSpeed = this.vel.dot(_f); this.speed = this.vel.length();
+
+    // attitude: rate command with assist
+    const fast = clamp((this.fwdSpeed - 12) / 40, 0, 1);
+    let tp = inp.pitch * 0.85, ty = inp.yaw * 0.75, tr = -inp.roll * 1.5;
+    if (this.assist && !this.onGround) {
+      if (Math.abs(inp.roll) < 0.05) tr += -this.roll * 1.4;
+      if (Math.abs(inp.pitch) < 0.05) tp += (-0.02 * fast - this.pitch) * 0.9;
+      tp = clamp(tp, (-1.15 - this.pitch) * 3, (1.15 - this.pitch) * 3);
+      // coordinated turn: bank turns the nose
+      ty += clamp((-G * Math.tan(clamp(this.roll, -1.2, 1.2))) / Math.max(this.fwdSpeed, 22), -0.9, 0.9) * fast * -1;
+    }
+    if (this.onGround) { tp *= 0.15; tr *= 0.15; }
+    const k = Math.min(1, dt * 3.6);
+    this.rates.x += (tp - this.rates.x) * k; this.rates.y += (ty - this.rates.y) * k; this.rates.z += (tr - this.rates.z) * k;
+    _dq.setFromEuler(_e.set(this.rates.x * dt, this.rates.y * dt, this.rates.z * dt, 'YXZ'));
+    q.multiply(_dq).normalize();
+
+    // lift from the wing beat
+    const boost = inp.boost;
+    const vsT = inp.lift * 15 + (this.assist ? this.fwdSpeed * Math.sin(this.pitch) * 0.85 : 0);
+    let a = (G + (vsT - this.vel.y) * 1.5) / Math.max(_u.y, 0.4);
+    if (this.onGround && inp.lift <= 0) a = Math.min(a, 2.0);
+    a = clamp(a, 0, 26);
+    this.power += (a / 26 - this.power) * Math.min(1, dt * 3.5);
+    const beatT = this.onGround && inp.lift <= 0 ? 0.8 : 3.5 + 8.5 * this.power;
+    this.beat += (beatT - this.beat) * Math.min(1, dt * 2.5);
+    this.sweep += ((boost > 0 ? 0.8 : fast * 0.35) - this.sweep) * Math.min(1, dt * 1.5);
+    _a.copy(_u).multiplyScalar(26 * this.power);
+    _a.y -= G;
+    _a.addScaledVector(_f, boost * 15);
+    // drag in body axes: slippery nose-on, draggy sideways
+    _qi.copy(q).invert(); _vb.copy(this.vel).applyQuaternion(_qi);
+    _vb.set(-0.022 * _vb.x * Math.abs(_vb.x) - 0.25 * _vb.x, -0.012 * _vb.y * Math.abs(_vb.y) - 0.1 * _vb.y, -0.0017 * _vb.z * Math.abs(_vb.z) - 0.035 * _vb.z);
+    _a.add(_vb.applyQuaternion(q));
+    this.accelBody.copy(_a).applyQuaternion(_qi);
+    this.vel.addScaledVector(_a, dt);
+    this.pos.addScaledVector(this.vel, dt);
+    this.vs = this.vel.y;
+
+    // ground and walls
+    const h = this.ground(this.pos.x, this.pos.z);
+    this.agl = this.pos.y - GEAR - h;
+    const hn = this.ground(this.pos.x + _f.x * 5, this.pos.z + _f.z * 5);
+    if (hn > this.pos.y + _f.y * 5 + 0.4 && this.speed > 9) { this.crash(); return; }
+    if (this.agl < 0) {
+      const e = 2.5;
+      const gx = (this.ground(this.pos.x + e, this.pos.z) - this.ground(this.pos.x - e, this.pos.z)) / (2 * e);
+      const gz = (this.ground(this.pos.x, this.pos.z + e) - this.ground(this.pos.x, this.pos.z - e)) / (2 * e);
+      const ny = 1 / Math.hypot(gx, 1, gz);
+      const vn = (-gx * this.vel.x + this.vel.y - gz * this.vel.z) * ny;   // speed into the surface (negative = into)
+      if (vn < -9 || (ny < 0.72 && this.speed > 14) || this.speed > 58) { this.crash(); return; }
+      if (ny < 0.72) { // steep face: slide off it
+        this.pos.x -= gx * ny * (-this.agl) * 0.8; this.pos.z -= gz * ny * (-this.agl) * 0.8;
+        this.vel.x += gx * ny * vn * 1.3; this.vel.z += gz * ny * vn * 1.3; this.vel.y = Math.max(this.vel.y, 0);
+        this.pos.y = Math.max(this.pos.y, this.ground(this.pos.x, this.pos.z) + GEAR - 0.5);
+      } else {
+        if (!this.onGround) this.hardLanding = Math.min(1, -vn / 8);
+        this.pos.y = h + GEAR; if (this.vel.y < 0) this.vel.y = 0;
+        const fr = Math.max(0, 1 - 4.5 * dt); this.vel.x *= fr; this.vel.z *= fr;
+        // settle onto the gear
+        _e.setFromQuaternion(q, 'YXZ'); _qt.setFromEuler(_e.set(-Math.atan(gz * Math.cos(_e.y) + gx * Math.sin(_e.y)) * -1 * 0, _e.y, 0, 'YXZ'));
+        q.slerp(_qt, Math.min(1, dt * 5));
+        this.onGround = true;
+      }
+    } else if (this.agl > 0.15) this.onGround = false;
+    this.agl = Math.max(0, this.pos.y - GEAR - this.ground(this.pos.x, this.pos.z));
+    if (this.pos.y > 4200) this.vel.y = Math.min(this.vel.y, 0);
+  }
+  crash() { this.crashed = true; this.crashT = 0; }
+}

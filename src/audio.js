@@ -1,0 +1,71 @@
+// All sound is synthesised: wing thrum, hub whine, wind over the canopy, cabin rattle.
+export class Sound {
+  constructor() { this.ok = false; }
+  start() {
+    if (this.ok) return;
+    const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+    const c = this.c = new AC(); this.ok = true;
+    const noiseBuf = c.createBuffer(1, c.sampleRate * 3, c.sampleRate); const d = noiseBuf.getChannelData(0);
+    let b0 = 0, b1 = 0, b2 = 0;
+    for (let i = 0; i < d.length; i++) { const w = Math.random() * 2 - 1; b0 = 0.997 * b0 + w * 0.03; b1 = 0.96 * b1 + w * 0.12; b2 = 0.6 * b2 + w * 0.4; d[i] = (b0 * 3 + b1 + b2 * 0.25) * 0.5; }
+    const noise = () => { const s = c.createBufferSource(); s.buffer = noiseBuf; s.loop = true; s.start(0, Math.random() * 2); return s; };
+    this.master = c.createGain(); this.master.gain.value = 0;
+    this.cabin = c.createBiquadFilter(); this.cabin.type = 'lowpass'; this.cabin.frequency.value = 1400; this.cabin.Q.value = 0.4;
+    const comp = c.createDynamicsCompressor(); comp.threshold.value = -16; comp.ratio.value = 5;
+    this.cabin.connect(comp); comp.connect(this.master); this.master.connect(c.destination);
+    // wing beat: air shoved by each stroke (noise gated by the beat) plus the structural thump
+    this.beatOsc = c.createOscillator(); this.beatOsc.type = 'sine'; this.beatOsc.frequency.value = 7;
+    const shaper = c.createWaveShaper(); const curve = new Float32Array(256); for (let i = 0; i < 256; i++) { const x = i / 127.5 - 1; curve[i] = Math.pow(Math.abs(x), 2.2); } shaper.curve = curve;
+    this.beatOsc.connect(shaper);
+    this.whoosh = c.createGain(); this.whoosh.gain.value = 0; this.whooshDepth = c.createGain(); this.whooshDepth.gain.value = 0;
+    shaper.connect(this.whooshDepth); this.whooshDepth.connect(this.whoosh.gain);
+    this.whooshF = c.createBiquadFilter(); this.whooshF.type = 'bandpass'; this.whooshF.frequency.value = 260; this.whooshF.Q.value = 0.7;
+    noise().connect(this.whooshF); this.whooshF.connect(this.whoosh); this.whoosh.connect(this.cabin);
+    this.thump = c.createOscillator(); this.thump.type = 'triangle'; this.thump.frequency.value = 28;
+    this.thump2 = c.createOscillator(); this.thump2.type = 'sine'; this.thump2.frequency.value = 56;
+    this.thumpG = c.createGain(); this.thumpG.gain.value = 0; this.thump.connect(this.thumpG); this.thump2.connect(this.thumpG); this.thumpG.connect(this.cabin);
+    // hub turbine whine
+    this.wh1 = c.createOscillator(); this.wh1.type = 'sawtooth'; this.wh2 = c.createOscillator(); this.wh2.type = 'sawtooth';
+    this.whF = c.createBiquadFilter(); this.whF.type = 'bandpass'; this.whF.frequency.value = 900; this.whF.Q.value = 3;
+    this.whG = c.createGain(); this.whG.gain.value = 0; this.wh1.connect(this.whF); this.wh2.connect(this.whF); this.whF.connect(this.whG); this.whG.connect(this.cabin);
+    // wind
+    this.windF = c.createBiquadFilter(); this.windF.type = 'bandpass'; this.windF.frequency.value = 400; this.windF.Q.value = 0.5;
+    this.windG = c.createGain(); this.windG.gain.value = 0; noise().connect(this.windF); this.windF.connect(this.windG); this.windG.connect(this.cabin);
+    // rattle
+    this.ratF = c.createBiquadFilter(); this.ratF.type = 'highpass'; this.ratF.frequency.value = 2600;
+    this.ratG = c.createGain(); this.ratG.gain.value = 0; this.ratD = c.createGain(); this.ratD.gain.value = 0; shaper.connect(this.ratD); this.ratD.connect(this.ratG.gain);
+    noise().connect(this.ratF); this.ratF.connect(this.ratG); this.ratG.connect(this.cabin);
+    for (const o of [this.beatOsc, this.thump, this.thump2, this.wh1, this.wh2]) o.start();
+    this.master.gain.linearRampToValueAtTime(0.7, c.currentTime + 1.5);
+  }
+  update(s, inside) {
+    if (!this.ok) return;
+    const t = this.c.currentTime, k = 0.08;
+    const set = (p, v) => p.setTargetAtTime(v, t, k);
+    set(this.beatOsc.frequency, Math.max(0.3, s.beat * 0.5));   // |sin| doubles the rate
+    const p = s.power, alive = s.crashed ? 0 : 1;
+    set(this.whooshDepth.gain, (0.25 + 0.75 * p) * alive * (inside ? 0.9 : 1.3));
+    set(this.whooshF.frequency, 160 + 260 * p);
+    set(this.thump.frequency, Math.max(8, s.beat * 3)); set(this.thump2.frequency, Math.max(16, s.beat * 6));
+    set(this.thumpG.gain, (0.05 + 0.16 * p) * alive * Math.min(1, s.beat / 3));
+    set(this.wh1.frequency, 260 + 420 * p); set(this.wh2.frequency, 263 + 426 * p); set(this.whF.frequency, 700 + 900 * p);
+    set(this.whG.gain, (0.012 + 0.03 * p) * alive);
+    const v = Math.min(1, s.speed / 110);
+    set(this.windF.frequency, 240 + 900 * v); set(this.windG.gain, 0.02 + 0.55 * v * v * (inside ? 0.7 : 1));
+    set(this.ratD.gain, inside ? 0.05 * p * alive : 0);
+    set(this.cabin.frequency, inside ? 1500 : 7000);
+  }
+  bump(str) {
+    if (!this.ok) return;
+    const c = this.c, o = c.createOscillator(), g = c.createGain();
+    o.type = 'sine'; o.frequency.setValueAtTime(90, c.currentTime); o.frequency.exponentialRampToValueAtTime(30, c.currentTime + 0.25);
+    g.gain.setValueAtTime(0.6 * str, c.currentTime); g.gain.exponentialRampToValueAtTime(0.001, c.currentTime + 0.4);
+    o.connect(g); g.connect(this.master); o.start(); o.stop(c.currentTime + 0.45);
+  }
+  click() {
+    if (!this.ok) return;
+    const c = this.c, o = c.createOscillator(), g = c.createGain();
+    o.type = 'square'; o.frequency.value = 1800; g.gain.setValueAtTime(0.06, c.currentTime); g.gain.exponentialRampToValueAtTime(0.001, c.currentTime + 0.04);
+    o.connect(g); g.connect(this.master); o.start(); o.stop(c.currentTime + 0.05);
+  }
+}
