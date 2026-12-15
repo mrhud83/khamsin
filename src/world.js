@@ -2,8 +2,8 @@ import * as THREE from 'three';
 import { loadTerrain } from './terrain.js';
 import { loadCitadel, HM_HALF, HM_CX, HM_CZ } from './citadel.js';
 
-export const SUN_DIR = new THREE.Vector3(-0.76, 0.43, 0.49).normalize();
-export const SUN_COLOR = new THREE.Vector3(1.0, 0.92, 0.79).multiplyScalar(2.7);
+export const SUN_DIR = new THREE.Vector3(-0.80, 0.22, 0.55).normalize();
+export const SUN_COLOR = new THREE.Vector3(1.0, 0.77, 0.52).multiplyScalar(2.1);
 
 const ATMO = /* glsl */`
 uniform vec3 uSunDir;
@@ -16,9 +16,9 @@ float vnoise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
 vec3 skyBase(vec3 d){
   float mu = max(dot(d, uSunDir), 0.0);
   float h = max(d.y, 0.0);
-  vec3 zen = vec3(0.34, 0.45, 0.51);
-  vec3 mid = vec3(0.77, 0.79, 0.75);
-  vec3 hor = vec3(1.64, 1.44, 1.10);
+  vec3 zen = vec3(0.195, 0.26, 0.34);
+  vec3 mid = vec3(0.51, 0.49, 0.46);
+  vec3 hor = vec3(1.09, 0.78, 0.49);
   float t = pow(1.0 - h, 2.4);
   vec3 c = mix(zen, mid, smoothstep(0.0, 0.75, t));
   c = mix(c, hor, pow(t, 2.8));
