@@ -3,7 +3,7 @@ import { loadTerrain } from './terrain.js';
 import { loadCitadel, HM_HALF, HM_CX, HM_CZ } from './citadel.js';
 
 export const SUN_DIR = new THREE.Vector3(-0.80, 0.22, 0.55).normalize();
-export const SUN_COLOR = new THREE.Vector3(1.0, 0.77, 0.52).multiplyScalar(2.1);
+export const SUN_COLOR = new THREE.Vector3(1.0, 0.82, 0.61).multiplyScalar(3.02);
 
 const ATMO = /* glsl */`
 uniform vec3 uSunDir;
@@ -17,26 +17,50 @@ vec3 skyBase(vec3 d){
   float mu = max(dot(d, uSunDir), 0.0);
   float h = max(d.y, 0.0);
   vec3 zen = vec3(0.195, 0.26, 0.34);
-  vec3 mid = vec3(0.51, 0.49, 0.46);
-  vec3 hor = vec3(1.09, 0.78, 0.49);
+  vec3 mid = vec3(0.63, 0.60, 0.54);
+  vec3 hor = vec3(1.61, 1.28, 0.85);
   float t = pow(1.0 - h, 2.4);
   vec3 c = mix(zen, mid, smoothstep(0.0, 0.75, t));
   c = mix(c, hor, pow(t, 2.8));
-  c += vec3(1.0, 0.72, 0.42) * (0.30*pow(mu, 5.0) + 0.9*pow(mu, 40.0)) * (0.35 + 0.65*t);
+  c += vec3(1.0, 0.76, 0.49) * (0.45*pow(mu, 4.0) + 1.2*pow(mu, 38.0)) * (0.35 + 0.65*t);
   return c;
 }
 vec3 fogColor(vec3 d){ return skyBase(normalize(vec3(d.x, max(d.y, 0.0)*0.12, d.z))) * 0.94; }
+float windDust(vec3 p){
+  // Broad sheets of grit drift along the basin. Wind stretches the density
+  // field and carries the finer streaks across it at a different speed.
+  vec2 drift = p.xz - uTime*vec2(18.0, -6.0);
+  vec2 q = vec2(dot(drift, vec2(0.95, -0.31)), dot(drift, vec2(0.31, 0.95)));
+  float bank = vnoise(q / vec2(860.0, 195.0) + vec2(0.0, p.y/190.0));
+  float strands = vnoise(q / vec2(325.0, 57.0) + vec2(p.y/106.0 - uTime*0.022, 13.7));
+  float cover = smoothstep(0.31, 0.74, 0.76*bank + 0.24*strands);
+  return (0.11 + 1.7*cover) * exp(-max(0.0, p.y - 38.0) / 212.0);
+}
 vec3 applyFog(vec3 col, vec3 wp){
-  vec3 v = wp - cameraPosition; float dist = max(length(v), 1e-3); vec3 dir = v/dist;
-  // Integrate the aerosol along the sightline. Thin suspended dust is densest
-  // near the basin floor, and distant ridgelines recede into blue-grey air.
+  vec3 ray = wp - cameraPosition;
+  float dist = max(length(ray), 1e-3);
+  vec3 dir = ray/dist;
   float lowY = max(0.0, min(cameraPosition.y, wp.y));
-  float dy = abs(v.y);
-  float air = dy > 1.0 ? 1100.0 * (1.0 - exp(-dy/1100.0))/dy : 1.0;
-  float basin = dy > 1.0 ? 190.0 * (1.0 - exp(-dy/190.0))/dy : 1.0;
-  float amt = dist * (1.5e-5 + 1.23e-4*exp(-lowY/1100.0)*air + 1.56e-4*exp(-lowY/190.0)*basin);
-  float T = exp(-amt);
-  return col*T + fogColor(dir)*(1.0 - T);
+  float dy = abs(ray.y);
+  float air = dy > 1.0 ? 1200.0 * (1.0 - exp(-dy/1200.0))/dy : 1.0;
+  float haze = dist * (1.55e-5 + 8.1e-5*exp(-lowY/1200.0)*air);
+
+  // Sample along the actual sightline so foreground rocks occlude the dust.
+  // Fade the variation at the horizon where the individual sheets overlap.
+  float dustRate = 0.0;
+  if (dist > 18.0 && dist < 14000.0) {
+    dustRate = (windDust(cameraPosition + ray*0.21)
+      + windDust(cameraPosition + ray*0.54)
+      + windDust(cameraPosition + ray*0.86)) / 3.0;
+    dustRate *= smoothstep(18.0, 90.0, dist) * (1.0 - smoothstep(9500.0, 14000.0, dist));
+  }
+  float dust = dist * 7.8e-4 * dustRate;
+  float mu = max(dot(dir, uSunDir), 0.0);
+  vec3 dustLight = vec3(1.43, 1.04, 0.64) * (1.0 + 0.72*pow(mu, 7.0));
+  float total = haze + dust;
+  vec3 scatter = mix(fogColor(dir), dustLight, dust/max(total, 1e-4));
+  float transmittance = exp(-total);
+  return col*transmittance + scatter*(1.0 - transmittance);
 }
 `;
 
@@ -179,7 +203,7 @@ void main(){
   float sandstone = smoothstep(0.07, 0.79, vRelief);
   if (sandstone > 0.001) {
     vec3 bedAlbedo = triC(uCliffC, cliffUV, w);
-    float mineralTint = 0.75 + outcrop*0.27 + bed*0.16 - fissure*fracture*slope*0.16;
+    float mineralTint = 0.64 + outcrop*0.32 + bed*0.23 - fissure*fracture*slope*0.22;
     rock = mix(rock, bedAlbedo * mineralTint * vec3(0.94, 0.89, 0.80), sandstone*0.88);
   }
   // sand: scanned, at three scales
@@ -199,7 +223,7 @@ void main(){
   vec3 nRock2 = triN(uRockN, vW/9.0, Ng, w, 1.0);
   nRock = normalize(mix(nRock, nRock2, nearK*0.5));
   if (sandstone > 0.001) {
-    vec3 cliffNormal = triN(uCliffN, cliffUV, Ng, w, 1.16);
+    vec3 cliffNormal = triN(uCliffN, cliffUV, Ng, w, 1.22 + nearK*0.46);
     nRock = normalize(mix(nRock, cliffNormal, sandstone*0.82));
   }
   vec3 ts = texture(uSandN, vW.xz/7.0).xyz*2.0-1.0;
@@ -214,7 +238,10 @@ void main(){
   float sh = mix(lm.r, 1.0, vRelief) * citadelShadow(vW, Ng) * craftShadow(vW);
   float ao = mix(lm.g, max(lm.g, 0.7), vRelief) * heightAO(vW, Ng);
   ao *= 1.0 - vRelief*slope*(0.11 + 0.19*fracture);
-  vec3 col = alb * (SUN_COL * ndl * sh + ambient(N, ao, vec3(0.67, 0.525, 0.34)));
+  float litFace = smoothstep(-0.19, 0.14, dot(Ng, uSunDir));
+  vec3 direct = SUN_COL * ndl * sh * mix(1.0, litFace, sandstone*0.82);
+  vec3 fill = ambient(N, ao, vec3(0.67, 0.525, 0.34));
+  vec3 col = alb * (direct + fill * mix(1.0, 0.72, sandstone));
   // faint glitter of sand grains facing the sun
   vec3 V = normalize(cameraPosition - vW);
   float spec = pow(max(dot(reflect(-uSunDir, N), V), 0.0), 24.0) * (1.0 - rockAmt) * sh * 0.10;
