@@ -3,6 +3,8 @@
 const formations = [
   [-1330, 3420, 360, 490, 370, -0.29],
   [-1175, 3300, 214, 250, 363, 0.27],
+  [-837, 3330, 162, 274, 326, 0.55],
+  [-711, 3180, 183, 236, 282, 0.45],
   [-1640, 3160, 465, 572, 603, 0.30],
   [-2010, 2770, 660, 477, 652, -0.49],
   [-445, 2485, 233, 334, 439, 0.62],
@@ -58,7 +60,9 @@ export function rockRelief(x, z) {
     const middleBed = 0.25 * fade((0.79 - r - cut) / 0.073);
     const cap = 0.22 * fade((0.650 - r - cut * 1.2 + v * 0.042) / 0.055);
     const split = (1 - fade(Math.abs(u + v * 0.36 + 0.20) / 0.13)) * fade((v - 0.05) / 0.50);
-    const crown = (wide - 0.48) * 0.067 + (chip - 0.51) * 0.032 - split * 0.07 - v * 0.018;
+    const flake = noise(dx / 11.0 + dz / 36.0 + 4.1, dz / 17.0 + f.seed * 3);
+    const crown = (wide - 0.48) * 0.069 + (chip - 0.51) * 0.043
+      + (flake - 0.49) * 0.026 - split * 0.07 - v * 0.018;
     const fragments = fade((1.16 - r) / 0.13) * fade((r - 0.78) / 0.19)
       * fade((chip - 0.53) / 0.40) * 0.080;
     relief = Math.max(relief, f.height * (talus + lowerBed + middleBed + cap + fragments

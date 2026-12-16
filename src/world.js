@@ -54,7 +54,7 @@ vec3 applyFog(vec3 col, vec3 wp){
       + windDust(cameraPosition + ray*0.86)) / 3.0;
     dustRate *= smoothstep(18.0, 90.0, dist) * (1.0 - smoothstep(9500.0, 14000.0, dist));
   }
-  float dust = dist * 7.8e-4 * dustRate;
+  float dust = dist * mix(4.7e-4, 7.8e-4, smoothstep(230.0, 2200.0, dist)) * dustRate;
   float mu = max(dot(dir, uSunDir), 0.0);
   vec3 dustLight = vec3(1.43, 1.04, 0.64) * (1.0 + 0.72*pow(mu, 7.0));
   float total = haze + dust;
@@ -203,8 +203,11 @@ void main(){
   float sandstone = smoothstep(0.07, 0.79, vRelief);
   if (sandstone > 0.001) {
     vec3 bedAlbedo = triC(uCliffC, cliffUV, w);
-    float mineralTint = 0.64 + outcrop*0.32 + bed*0.23 - fissure*fracture*slope*0.22;
-    rock = mix(rock, bedAlbedo * mineralTint * vec3(0.94, 0.89, 0.80), sandstone*0.88);
+    float flake = vnoise(vec2(vW.x + 0.40*vW.z, vW.y + 0.69*vW.z)/13.0);
+    float exfoliation = smoothstep(0.18, 0.78, flake);
+    float mineralTint = 0.57 + outcrop*0.28 + bed*0.24 + exfoliation*0.18 - fissure*fracture*slope*0.23;
+    vec3 exposed = bedAlbedo * mineralTint * vec3(0.98, 0.88, 0.74);
+    rock = mix(rock, exposed, sandstone*0.88);
   }
   // sand: scanned, at three scales
   vec3 sA = texture(uSandC, vW.xz/7.0).rgb, sB = texture(uSandC, vW.xz/83.0 + 0.21).rgb, sC = texture(uSandC, vW.xz/1100.0 + 0.6).rgb;
@@ -223,7 +226,12 @@ void main(){
   vec3 nRock2 = triN(uRockN, vW/9.0, Ng, w, 1.0);
   nRock = normalize(mix(nRock, nRock2, nearK*0.5));
   if (sandstone > 0.001) {
-    vec3 cliffNormal = triN(uCliffN, cliffUV, Ng, w, 1.22 + nearK*0.46);
+    vec3 cliffNormal = triN(uCliffN, cliffUV, Ng, w, 1.22 + nearK*0.51);
+    if (dist < 620.0) {
+      // Finer broken edges have their own normal scale, distinct from the large beds.
+      vec3 freshFace = triN(uCliffN, cliffUV*3.75 + vec3(0.32, 0.72, 0.17), Ng, w, 0.77);
+      cliffNormal = normalize(cliffNormal + (freshFace - Ng)*0.53*(1.0 - smoothstep(160.0, 620.0, dist)));
+    }
     nRock = normalize(mix(nRock, cliffNormal, sandstone*0.82));
   }
   vec3 ts = texture(uSandN, vW.xz/7.0).xyz*2.0-1.0;

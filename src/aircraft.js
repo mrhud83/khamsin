@@ -10,12 +10,12 @@ export const EYE_LOCAL = v3(0, 1.09, 0.115).add(BODY_OFFSET);
 
 const RINGS = [
   { z: 1.0, a: [1.22, 0.52], b: [1.20, 1.50], c: [0.62, 1.92], ch: [1.12, 0.12], k: [0.55, -0.30], fl: 1.02 },
-  { z: -0.45, a: [1.22, 0.43], b: [1.18, 1.47], c: [0.60, 1.88], ch: [1.12, 0.12], k: [0.55, -0.30], fl: 1.02 },
-  { z: -1.65, a: [0.96, 0.305], b: [0.96, 1.26], c: [0.53, 1.81], ch: [0.95, 0.12], k: [0.45, -0.24], fl: 0.82 },
-  { z: -2.2, a: [0.67, 0.218], b: [0.70, 1.14], c: [0.352, 1.57], ch: [0.68, 0.13], k: [0.32, -0.14], fl: 0.56 },
+  { z: -0.45, a: [0.88, 0.34], b: [1.04, 1.48], c: [0.58, 1.92], ch: [0.84, 0.10], k: [0.51, -0.30], fl: 0.77 },
+  { z: -1.65, a: [0.58, 0.244], b: [0.70, 1.28], c: [0.423, 1.675], ch: [0.55, 0.105], k: [0.36, -0.23], fl: 0.51 },
+  { z: -2.2, a: [0.425, 0.195], b: [0.48, 1.135], c: [0.351, 1.563], ch: [0.402, 0.115], k: [0.25, -0.14], fl: 0.37 },
 ];
-const INSTRUMENT = { y: 0.733, z: -1.42, scale: 0.62 };
-const NOSE = { z: -2.72, lo: [0.297, 0.207], hi: [0.326, 1.375], k: [0.18, 0.06] };
+const INSTRUMENT = { y: 0.744, z: -1.46, scale: 0.60 };
+const NOSE = { z: -2.72, lo: [0.281, 0.224], hi: [0.312, 1.359], k: [0.18, 0.06] };
 const P = (r, key, s = 1) => v3(r[key][0] * s, r[key][1], r.z);
 
 function loadSet(loader, name, aniso) {
@@ -326,7 +326,7 @@ export function buildAircraft(renderer, envCube, quality) {
 
   // Few, heavy members: two full hoops behind the pilot's shoulders, then long unbroken side glass running forward
   // to a pair of deep pillars that carry a tall, narrow windscreen. The side panes crease without a frame.
-  const HV = 0.133, HH = 0.102;
+  const HV = 0.121, HH = 0.113;
   for (const s of [1, -1]) {
     for (let i = 0; i < 3; i++) {
       const A = RINGS[i], B = RINGS[i + 1], open = i >= 1;
@@ -356,17 +356,21 @@ export function buildAircraft(renderer, envCube, quality) {
       const fastener = lower.clone().lerp(upper, y).add(v3(0, 0, 0.008));
       kit.cyl('steel', 0.0043, 0.0053, 0.004, fastener.x, fastener.y, fastener.z, Math.PI/2, 0, 0, 8);
     }                                                   // the windscreen pillar
-    // chin window, continuous with the side glass
-    pane([P(RINGS[2], 'a', s), P(R3, 'a', s), P(R3, 'ch', s), P(RINGS[2], 'ch', s)], false);
-    strut(P(RINGS[2], 'ch', s), P(R3, 'ch', s), 0.07, 0.07); strut(P(RINGS[2], 'a', s), P(RINGS[2], 'ch', s), 0.07, 0.07); strut(P(R3, 'a', s), P(R3, 'ch', s), 0.07, 0.07);
+    // A pressed-metal cheek closes the lower bay and carries the floor and controls.
+    const lowerFace = [RINGS[2], R3].map(r => P(r, 'ch', s));
+    kit.poly('hull', [P(RINGS[2], 'a', s), P(R3, 'a', s), lowerFace[1], lowerFace[0]],
+      v3(s*5, 0.16, -1.9));
+    kit.poly('panel', [P(RINGS[2], 'a', s), P(R3, 'a', s), lowerFace[1], lowerFace[0]]
+      .map(p => p.clone().add(v3(-s*0.009, 0, 0))), v3(0, 0.19, -1.9));
     for (const r of [RINGS[0], RINGS[1]]) { strut(P(r, 'a', s), P(r, 'b', s), HV, HH); strut(P(r, 'b', s), P(r, 'c', s), HV, HH); for (const key of ['a', 'b', 'c']) node(P(r, key, s)); }
     node(hi); node(lo); node(P(R3, 'c', s)); node(P(R3, 'a', s));
   }
   // roof lights and the windscreen itself
-  for (let i = 1; i < 3; i++) pane([P(RINGS[i], 'c', -1), P(RINGS[i], 'c', 1), P(RINGS[i + 1], 'c', 1), P(RINGS[i + 1], 'c', -1)]);
+  // One long roof light and one short trapezoid above the vertical screen.
+  pane([P(RINGS[1], 'c', -1), P(RINGS[1], 'c', 1), P(RINGS[3], 'c', 1), P(RINGS[3], 'c', -1)]);
   pane([P(RINGS[3], 'c', -1), P(RINGS[3], 'c', 1), v3(NOSE.hi[0], NOSE.hi[1], NOSE.z), v3(-NOSE.hi[0], NOSE.hi[1], NOSE.z)]);
   pane([v3(-NOSE.lo[0], NOSE.lo[1], NOSE.z), v3(NOSE.lo[0], NOSE.lo[1], NOSE.z), v3(NOSE.hi[0], NOSE.hi[1], NOSE.z), v3(-NOSE.hi[0], NOSE.hi[1], NOSE.z)]);
-  for (const r of RINGS) {
+  for (const r of [RINGS[0], RINGS[1], RINGS[3]]) {
     const forward = r === RINGS[3];
     strut(P(r, 'c', -1), P(r, 'c', 1), forward ? 0.151 : 0.135, forward ? 0.104 : 0.092);
   }
@@ -430,6 +434,16 @@ export function buildAircraft(renderer, envCube, quality) {
     const z = -1.34;
     kit.box('frame', 0.25, 0.022, 0.16, s*0.275, 0.046, z, 0.10, 0, 0, 0.007);
     kit.box('trim', 0.195, 0.007, 0.025, s*0.275, 0.059, z + 0.055, 0.10, 0, 0, 0.002);
+    // Layered heel tray, captive bolts, and the pedal linkage under its cover.
+    kit.box('frame', 0.202, 0.040, 0.341, s*0.217, 0.044, -1.31, 0.11, 0, 0, 0.011);
+    kit.box('panel', 0.174, 0.014, 0.281, s*0.217, 0.069, -1.30, 0.11, 0, 0, 0.008);
+    for (const dx of [-0.072, 0.072]) {
+      const x = s*0.217 + dx;
+      kit.beam('trim', v3(x, 0.081, -1.43), v3(x, 0.095, -1.18), 0.011, 0.009, v3(0, 1, 0), 0.003);
+      for (const z of [-1.42, -1.20]) kit.cyl('steel', 0.006, 0.007, 0.007, x, 0.091, z, 0, 0, 0, 8);
+    }
+    kit.tube('steel', [v3(s*0.125, 0.085, -1.2), v3(s*0.126, 0.087, -1.40),
+      v3(s*0.146, 0.127, -1.56), v3(s*0.170, 0.154, -1.63)], 0.010, 8, 18);
   }
 
   // ---------------------------------------------------------------- rear bulkhead
@@ -593,7 +607,7 @@ export function buildAircraft(renderer, envCube, quality) {
 
   // ---------------------------------------------------------------- side consoles
   for (const s of [-1, 1]) {
-    const x = s * 0.86;
+    const x = s * 0.601;
     kit.box('panel', 0.28, 0.228, 1.32, x, 0.114, -0.34, 0, 0, 0, 0.018);
     kit.box('black', 0.25, 0.008, 1.26, x, 0.232, -0.34);
     kit.box('leatherB', 0.27, 0.036, 0.33, x, 0.251, 0.17, 0, 0, 0, 0.015);
@@ -615,11 +629,11 @@ export function buildAircraft(renderer, envCube, quality) {
     const h0 = P(RINGS[0], 'b', s).lerp(P(RINGS[1], 'b', s), 0.3), h1 = P(RINGS[0], 'b', s).lerp(P(RINGS[1], 'b', s), 0.7);
     kit.tube('steel', [h0.clone().add(v3(-s * 0.05, -0.04, 0)), h0.clone().add(v3(-s * 0.11, -0.08, -0.03)), h1.clone().add(v3(-s * 0.11, -0.08, 0.03)), h1.clone().add(v3(-s * 0.05, -0.04, 0))], 0.011, 6, 20);
     // door latch on the sill
-    kit.box('steel', 0.03, 0.03, 0.16, s * 1.17, 0.50, 0.2); kit.box('red', 0.035, 0.035, 0.06, s * 1.165, 0.50, 0.3, 0, 0, 0, 0.008);
+    kit.box('steel', 0.03, 0.03, 0.16, s * 0.99, 0.403, 0.2); kit.box('red', 0.035, 0.035, 0.06, s * 0.993, 0.417, 0.3, 0, 0, 0, 0.008);
   }
   // Stow the checklist and handset beside the seat, below the window.
-  kit.decal('atlas', 0.165, 0.215, 0.86, 0.237, -0.71, atlas.rects.sheet, -Math.PI / 2, 0, -0.12);
-  kit.box('black', 0.049, 0.032, 0.16, -0.87, 0.253, -0.73, 0, 0.12, 0, 0.010);
+  kit.decal('atlas', 0.141, 0.194, 0.61, 0.237, -0.71, atlas.rects.sheet, -Math.PI / 2, 0, -0.12);
+  kit.box('black', 0.049, 0.032, 0.16, -0.61, 0.253, -0.73, 0, 0.12, 0, 0.010);
 
   // ---------------------------------------------------------------- overhead panel
   kit.with(M(0, 1.845, 0.22, 0.03, 0, 0), () => {
@@ -636,7 +650,7 @@ export function buildAircraft(renderer, envCube, quality) {
     kit.box('red', 0.05, 0.03, 0.12, 0, -0.045, 0.36, 0, 0, 0, 0.01); kit.decal('atlas', 0.09, 0.025, 0, -0.0355, 0.28, atlas.placards.RELEASE, Math.PI / 2, 0, Math.PI);
   });
   // standby compass hanging from the second hoop, and a folded sun visor
-  kit.box('black', 0.101, 0.034, 0.056, 0, RINGS[2].c[1] - 0.067, RINGS[2].z + 0.03, 0, 0, 0, 0.009);
+  kit.box('black', 0.101, 0.034, 0.056, 0, RINGS[3].c[1] - 0.067, RINGS[3].z + 0.03, 0, 0, 0, 0.009);
 
   // ---------------------------------------------------------------- pedals (static frames) and controls (dynamic)
   const pedals = [];
@@ -706,13 +720,14 @@ export function buildAircraft(renderer, envCube, quality) {
     add(new THREE.CylinderGeometry(0.038, 0.036, 0.028, 24), mats.frame, -sx * 0.295, 0.69, 0, Math.PI / 2);
     add(new THREE.CylinderGeometry(0.008, 0.008, 0.01, 10), grip ? mats.lampR : mats.lampA, -sx * 0.05, 0.735, 0.005);
     add(new THREE.BoxGeometry(0.012, 0.03, 0.05), mats.red, -sx * 0.1, 0.675, -0.045);
+    g.scale.x = 0.82;
     for (const part of g.children) part.position.y *= 0.85;
     profile.scale(1, 0.85, 1);
     spine.geometry.scale(1, 0.85, 1);
     g.traverse((o) => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; } });
     body.add(g); return g;
   };
-  const stickR = mkStick(0.465, true), stickL = mkStick(-0.465, false);
+  const stickR = mkStick(0.378, true), stickL = mkStick(-0.378, false);
 
   // ---------------------------------------------------------------- aft fuselage
   // rounded sections (superellipse), many stations: a smooth tapering boom rather than a folded box
@@ -878,7 +893,9 @@ export function buildAircraft(renderer, envCube, quality) {
   // Sand bounce enters low through the right side glass. Place it off-axis so
   // the pedals, grip collars and instrument edges catch the light independently.
   const bounce = new THREE.PointLight(0xf7ca8b, 0, 3.4, 2);
-  bounce.position.set(0.78, 0.48, -0.72); body.add(bounce);
+  bounce.position.set(0.68, 0.50, -0.68); body.add(bounce);
+  const skyBounce = new THREE.PointLight(0xe5cdaa, 0.24, 2.7, 2);
+  skyBounce.position.set(-0.48, 0.94, -0.36); body.add(skyBounce);
   const glow = new THREE.PointLight(0xffac63, 0.025, 0.72, 2);
   glow.position.set(0, 0.72, -1.24); body.add(glow);
 
@@ -919,7 +936,7 @@ export function buildAircraft(renderer, envCube, quality) {
     pedals[0].rotation.x = s.inYaw * 0.2; pedals[1].rotation.x = -s.inYaw * 0.2;
     // lighting response
     glassMat.uniforms.uSunVis.value = s.sun;
-    bounce.intensity = 0.15 + 2.35 * s.sun * s.cabinSun;
+    bounce.intensity = 0.39 + 2.35 * s.sun * s.cabinSun;
   }
   function setInside(v) { glassMat.uniforms.uInside.value = v ? 1 : 0; }
   return { root, body, ready, update, setInside, glassMat, mats, built, phaseRef: () => phase };
