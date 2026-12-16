@@ -87,11 +87,11 @@ jobs:
       - uses: actions/checkout@v4
       - name: Make captured frames briefly available for visual review
         run: |
-          git switch --orphan codex/khamsin-dust-review
+          git switch --orphan codex/khamsin-window-review
           mkdir captures
           cp /tmp/captures/*.jpg captures/
           git add captures/
           git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -m "Temporary Chromium render review"
-          git push origin HEAD:refs/heads/codex/khamsin-dust-review
+          git push origin HEAD:refs/heads/codex/khamsin-window-review
           sleep 360
-          git push origin --delete codex/khamsin-dust-review
+          git push origin --delete codex/khamsin-window-review

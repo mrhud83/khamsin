@@ -11,11 +11,11 @@ export const EYE_LOCAL = v3(0, 1.09, 0.115).add(BODY_OFFSET);
 const RINGS = [
   { z: 1.0, a: [1.22, 0.52], b: [1.20, 1.50], c: [0.62, 1.92], ch: [1.12, 0.12], k: [0.55, -0.30], fl: 1.02 },
   { z: -0.45, a: [1.22, 0.43], b: [1.18, 1.47], c: [0.60, 1.88], ch: [1.12, 0.12], k: [0.55, -0.30], fl: 1.02 },
-  { z: -1.65, a: [0.96, 0.305], b: [0.96, 1.26], c: [0.50, 1.62], ch: [0.95, 0.12], k: [0.45, -0.24], fl: 0.82 },
-  { z: -2.2, a: [0.67, 0.218], b: [0.70, 1.14], c: [0.36, 1.52], ch: [0.68, 0.13], k: [0.32, -0.14], fl: 0.56 },
+  { z: -1.65, a: [0.96, 0.305], b: [0.96, 1.26], c: [0.55, 1.65], ch: [0.95, 0.12], k: [0.45, -0.24], fl: 0.82 },
+  { z: -2.2, a: [0.67, 0.218], b: [0.70, 1.14], c: [0.342, 1.55], ch: [0.68, 0.13], k: [0.32, -0.14], fl: 0.56 },
 ];
 const INSTRUMENT = { y: 0.733, z: -1.42, scale: 0.62 };
-const NOSE = { z: -2.72, lo: [0.34, 0.26], hi: [0.31, 1.30], k: [0.18, 0.06] };
+const NOSE = { z: -2.72, lo: [0.292, 0.21], hi: [0.315, 1.34], k: [0.18, 0.06] };
 const P = (r, key, s = 1) => v3(r[key][0] * s, r[key][1], r.z);
 
 function loadSet(loader, name, aniso) {
@@ -217,7 +217,7 @@ function glassMaterial(envCube, dirt) {
         vec3 d1 = texture(uDirt, duv*0.85).rgb, d2 = texture(uDirt, duv*2.7 + 0.31).rgb;
         float edge = min(min(vUv.x, 1.0 - vUv.x), min(vUv.y, 1.0 - vUv.y));
         float seal = 1.0 - smoothstep(0.005, 0.092, edge + d1.r*0.045);
-        float film = d1.r*0.14 + d2.r*0.08 + 0.40*seal;
+        float film = d1.r*0.17 + d2.r*0.065 + 0.52*seal;
         float scratches = (d2.g*0.55 + d1.g*0.35);
         float speck = smoothstep(0.48, 0.87, d1.b)*0.16;
         float toSun = max(dot(-V, uSunDir), 0.0);
@@ -336,8 +336,23 @@ export function buildAircraft(renderer, envCube, quality) {
     // quarter panes between the last ring and the pillar
     pane([P(R3, 'a', s), lo, hi, P(R3, 'b', s)], false);
     pane([P(R3, 'b', s), hi, P(R3, 'c', s)], false);
-    strut(P(R3, 'a', s), lo, 0.071, 0.058); strut(P(R3, 'c', s), hi, 0.14, 0.096);
-    strut(lo, hi, HV, HH);                                                   // the windscreen pillar
+    // A low sill joins the nose and side glass, leaving the upper quarters open.
+    const sill = [P(RINGS[1], 'a', s), P(RINGS[2], 'a', s), P(R3, 'a', s), lo];
+    for (let i = 0; i < sill.length - 1; i++) {
+      const inward = v3(-s*0.033, -0.030, 0.007);
+      kit.beam('panel', sill[i].clone().add(inward), sill[i+1].clone().add(inward),
+        0.044, 0.054, v3(-s*0.71, 0.70, 0), 0.006);
+    }
+    strut(P(R3, 'a', s), lo, 0.071, 0.058); strut(P(R3, 'c', s), hi, 0.154, 0.104);
+    strut(lo, hi, HV, HH);
+    // Inner flange of the windscreen post: the seal sits between it and the pane.
+    const upper = hi.clone().lerp(lo, 0.026).add(v3(-s*0.048, 0, 0.079));
+    const lower = lo.clone().lerp(hi, 0.026).add(v3(-s*0.048, 0, 0.079));
+    kit.beam('trim', lower, upper, 0.015, 0.014, v3(0, 0, 1), 0.003);
+    for (const y of [0.13, 0.43, 0.74, 0.93]) {
+      const fastener = lower.clone().lerp(upper, y).add(v3(0, 0, 0.008));
+      kit.cyl('steel', 0.0043, 0.0053, 0.004, fastener.x, fastener.y, fastener.z, Math.PI/2, 0, 0, 8);
+    }                                                   // the windscreen pillar
     // chin window, continuous with the side glass
     pane([P(RINGS[2], 'a', s), P(R3, 'a', s), P(R3, 'ch', s), P(RINGS[2], 'ch', s)], false);
     strut(P(RINGS[2], 'ch', s), P(R3, 'ch', s), 0.07, 0.07); strut(P(RINGS[2], 'a', s), P(RINGS[2], 'ch', s), 0.07, 0.07); strut(P(R3, 'a', s), P(R3, 'ch', s), 0.07, 0.07);
@@ -348,8 +363,15 @@ export function buildAircraft(renderer, envCube, quality) {
   for (let i = 1; i < 3; i++) pane([P(RINGS[i], 'c', -1), P(RINGS[i], 'c', 1), P(RINGS[i + 1], 'c', 1), P(RINGS[i + 1], 'c', -1)]);
   pane([P(RINGS[3], 'c', -1), P(RINGS[3], 'c', 1), v3(NOSE.hi[0], NOSE.hi[1], NOSE.z), v3(-NOSE.hi[0], NOSE.hi[1], NOSE.z)]);
   pane([v3(-NOSE.lo[0], NOSE.lo[1], NOSE.z), v3(NOSE.lo[0], NOSE.lo[1], NOSE.z), v3(NOSE.hi[0], NOSE.hi[1], NOSE.z), v3(-NOSE.hi[0], NOSE.hi[1], NOSE.z)]);
-  for (const r of RINGS) strut(P(r, 'c', -1), P(r, 'c', 1), 0.143, 0.096);
-  strut(v3(-NOSE.hi[0], NOSE.hi[1], NOSE.z), v3(NOSE.hi[0], NOSE.hi[1], NOSE.z), 0.10, 0.085);
+  for (const r of RINGS) {
+    const forward = r === RINGS[3];
+    strut(P(r, 'c', -1), P(r, 'c', 1), forward ? 0.174 : 0.143, forward ? 0.115 : 0.096);
+  }
+  const browL = v3(-NOSE.hi[0], NOSE.hi[1], NOSE.z);
+  const browR = v3(NOSE.hi[0], NOSE.hi[1], NOSE.z);
+  strut(browL, browR, 0.132, 0.111);
+  kit.beam('trim', browL.clone().add(v3(0.017, -0.051, 0.074)),
+    browR.clone().add(v3(-0.017, -0.051, 0.074)), 0.015, 0.011, v3(0, 0, 1), 0.003);
   strut(v3(-NOSE.lo[0], NOSE.lo[1], NOSE.z), v3(NOSE.lo[0], NOSE.lo[1], NOSE.z), 0.10, 0.085);
   // sensor boss under the windscreen
   kit.cyl('hullDark', 0.05, 0.07, 0.12, 0, NOSE.lo[1] - 0.12, NOSE.z - 0.03, Math.PI / 2, 0, 0, 12);
