@@ -50,7 +50,7 @@ export class Post {
         col = film(col);
         float l0 = dot(col, vec3(0.2126, 0.7152, 0.0722));
         // A longer toe gives the cabin weight while the sunlit haze retains a soft shoulder.
-        float shadowContrast = mix(0.64, 1.0, smoothstep(0.004, 0.46, l0));
+        float shadowContrast = mix(0.70, 1.0, smoothstep(0.004, 0.34, l0));
         col *= shadowContrast;
         l0 *= shadowContrast;
         float shoulder = smoothstep(0.55, 0.96, l0);

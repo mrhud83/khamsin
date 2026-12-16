@@ -11,11 +11,11 @@ export const EYE_LOCAL = v3(0, 1.09, 0.115).add(BODY_OFFSET);
 const RINGS = [
   { z: 1.0, a: [1.22, 0.52], b: [1.20, 1.50], c: [0.62, 1.92], ch: [1.12, 0.12], k: [0.55, -0.30], fl: 1.02 },
   { z: -0.45, a: [1.22, 0.43], b: [1.18, 1.47], c: [0.60, 1.88], ch: [1.12, 0.12], k: [0.55, -0.30], fl: 1.02 },
-  { z: -1.65, a: [0.96, 0.305], b: [0.96, 1.26], c: [0.55, 1.65], ch: [0.95, 0.12], k: [0.45, -0.24], fl: 0.82 },
-  { z: -2.2, a: [0.67, 0.218], b: [0.70, 1.14], c: [0.342, 1.55], ch: [0.68, 0.13], k: [0.32, -0.14], fl: 0.56 },
+  { z: -1.65, a: [0.96, 0.305], b: [0.96, 1.26], c: [0.53, 1.81], ch: [0.95, 0.12], k: [0.45, -0.24], fl: 0.82 },
+  { z: -2.2, a: [0.67, 0.218], b: [0.70, 1.14], c: [0.352, 1.57], ch: [0.68, 0.13], k: [0.32, -0.14], fl: 0.56 },
 ];
 const INSTRUMENT = { y: 0.733, z: -1.42, scale: 0.62 };
-const NOSE = { z: -2.72, lo: [0.292, 0.21], hi: [0.315, 1.34], k: [0.18, 0.06] };
+const NOSE = { z: -2.72, lo: [0.297, 0.207], hi: [0.326, 1.375], k: [0.18, 0.06] };
 const P = (r, key, s = 1) => v3(r[key][0] * s, r[key][1], r.z);
 
 function loadSet(loader, name, aniso) {
@@ -263,6 +263,9 @@ export function buildAircraft(renderer, envCube, quality) {
     floor: std({ normalMap: plate.normalMap }, { color: 0x443c30, rough: 0.92, metal: 0.27, uv: 0.59, env: 0.40, ns: 0.18 }),
     mat: std({ normalMap: fab.normalMap }, { color: 0x29251e, rough: 0.96, uv: 0.24, env: 0.42, ns: 0.27 }),
     rubber: std(rub, { color: 0x51483a, rough: 1, uv: 0.25, env: 0.33, ns: 0.22 }),
+    grip: std({ normalMap: rub.normalMap, roughnessMap: rub.roughnessMap }, {
+      color: 0x5c4a34, rough: 0.83, metal: 0.04, env: 0.46, ns: 0.19,
+    }),
     red: std(paintSet, { color: 0xa32418, rough: 0.8, metal: 0.2, uv: 0.4 }),
     brass: std(brushed, { color: 0xb08a44, rough: 0.6, metal: 1, uv: 0.2, env: 1 }),
     atlas: new THREE.MeshStandardMaterial({ map: atlas.tex, emissiveMap: atlas.tex, emissive: 0xffe2b0, emissiveIntensity: 0.22, roughness: 0.6 }),
@@ -323,7 +326,7 @@ export function buildAircraft(renderer, envCube, quality) {
 
   // Few, heavy members: two full hoops behind the pilot's shoulders, then long unbroken side glass running forward
   // to a pair of deep pillars that carry a tall, narrow windscreen. The side panes crease without a frame.
-  const HV = 0.144, HH = 0.104;
+  const HV = 0.133, HH = 0.102;
   for (const s of [1, -1]) {
     for (let i = 0; i < 3; i++) {
       const A = RINGS[i], B = RINGS[i + 1], open = i >= 1;
@@ -343,7 +346,7 @@ export function buildAircraft(renderer, envCube, quality) {
       kit.beam('panel', sill[i].clone().add(inward), sill[i+1].clone().add(inward),
         0.044, 0.054, v3(-s*0.71, 0.70, 0), 0.006);
     }
-    strut(P(R3, 'a', s), lo, 0.071, 0.058); strut(P(R3, 'c', s), hi, 0.154, 0.104);
+    strut(P(R3, 'a', s), lo, 0.071, 0.058); strut(P(R3, 'c', s), hi, 0.148, 0.104);
     strut(lo, hi, HV, HH);
     // Inner flange of the windscreen post: the seal sits between it and the pane.
     const upper = hi.clone().lerp(lo, 0.026).add(v3(-s*0.048, 0, 0.079));
@@ -365,11 +368,11 @@ export function buildAircraft(renderer, envCube, quality) {
   pane([v3(-NOSE.lo[0], NOSE.lo[1], NOSE.z), v3(NOSE.lo[0], NOSE.lo[1], NOSE.z), v3(NOSE.hi[0], NOSE.hi[1], NOSE.z), v3(-NOSE.hi[0], NOSE.hi[1], NOSE.z)]);
   for (const r of RINGS) {
     const forward = r === RINGS[3];
-    strut(P(r, 'c', -1), P(r, 'c', 1), forward ? 0.174 : 0.143, forward ? 0.115 : 0.096);
+    strut(P(r, 'c', -1), P(r, 'c', 1), forward ? 0.151 : 0.135, forward ? 0.104 : 0.092);
   }
   const browL = v3(-NOSE.hi[0], NOSE.hi[1], NOSE.z);
   const browR = v3(NOSE.hi[0], NOSE.hi[1], NOSE.z);
-  strut(browL, browR, 0.132, 0.111);
+  strut(browL, browR, 0.121, 0.104);
   kit.beam('trim', browL.clone().add(v3(0.017, -0.051, 0.074)),
     browR.clone().add(v3(-0.017, -0.051, 0.074)), 0.015, 0.011, v3(0, 0, 1), 0.003);
   strut(v3(-NOSE.lo[0], NOSE.lo[1], NOSE.z), v3(NOSE.lo[0], NOSE.lo[1], NOSE.z), 0.10, 0.085);
@@ -692,13 +695,13 @@ export function buildAircraft(renderer, envCube, quality) {
       add(new THREE.CylinderGeometry(0.012, 0.014, 0.009, 10), mats.steel, -0.005, y, 0.031, 0, Math.PI / 2);
     }
     add(new THREE.CylinderGeometry(0.041, 0.041, 0.092, 24), mats.frame, 0, 0.69, 0, Math.PI / 2);
-    add(new THREE.CylinderGeometry(0.031, 0.032, 0.25, 24), mats.rubber, -sx * 0.16, 0.69, 0, Math.PI / 2);
-    for (let i = 0; i < 13; i++) {
-      const rib = add(new THREE.TorusGeometry(0.0305, 0.0019, 5, 24), mats.rubber, -sx * (0.064 + i * 0.017), 0.69, 0);
+    add(new THREE.CylinderGeometry(0.031, 0.032, 0.25, 28), mats.grip, -sx * 0.16, 0.69, 0, Math.PI / 2);
+    for (let i = 0; i < 15; i++) {
+      const rib = add(new THREE.TorusGeometry(0.0305, 0.00165, 5, 28), mats.grip, -sx * (0.058 + i * 0.0155), 0.69, 0);
       rib.rotation.y = Math.PI / 2;
     }
     for (const u of [0.049, 0.276]) {
-      add(new THREE.CylinderGeometry(0.037, 0.034, 0.023, 24), mats.trim, -sx * u, 0.69, 0, Math.PI / 2);
+      add(new THREE.CylinderGeometry(0.037, 0.034, 0.023, 28), mats.steel, -sx * u, 0.69, 0, Math.PI / 2);
     }
     add(new THREE.CylinderGeometry(0.038, 0.036, 0.028, 24), mats.frame, -sx * 0.295, 0.69, 0, Math.PI / 2);
     add(new THREE.CylinderGeometry(0.008, 0.008, 0.01, 10), grip ? mats.lampR : mats.lampA, -sx * 0.05, 0.735, 0.005);
@@ -872,9 +875,10 @@ export function buildAircraft(renderer, envCube, quality) {
     wings.push({ hub, piv, blades, rear, s, rt });
   });
 
-  // cabin fill light: sun bounced off the floor and lap, warm; and the panel's own glow
-  const bounce = new THREE.PointLight(0xeac495, 0, 3.1, 2);
-  bounce.position.set(0.25, 0.36, -1.68); body.add(bounce);
+  // Sand bounce enters low through the right side glass. Place it off-axis so
+  // the pedals, grip collars and instrument edges catch the light independently.
+  const bounce = new THREE.PointLight(0xf7ca8b, 0, 3.4, 2);
+  bounce.position.set(0.78, 0.48, -0.72); body.add(bounce);
   const glow = new THREE.PointLight(0xffac63, 0.025, 0.72, 2);
   glow.position.set(0, 0.72, -1.24); body.add(glow);
 
@@ -915,7 +919,7 @@ export function buildAircraft(renderer, envCube, quality) {
     pedals[0].rotation.x = s.inYaw * 0.2; pedals[1].rotation.x = -s.inYaw * 0.2;
     // lighting response
     glassMat.uniforms.uSunVis.value = s.sun;
-    bounce.intensity = 0.12 + 0.92 * s.sun * s.cabinSun;
+    bounce.intensity = 0.15 + 2.35 * s.sun * s.cabinSun;
   }
   function setInside(v) { glassMat.uniforms.uInside.value = v ? 1 : 0; }
   return { root, body, ready, update, setInside, glassMat, mats, built, phaseRef: () => phase };

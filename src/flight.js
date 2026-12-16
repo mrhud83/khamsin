@@ -18,7 +18,7 @@ export class Flight {
   }
   reset() {
     const x = -1130, z = 3470, heading = -0.43;
-    this.pos.set(x, Math.max(472, this.ground(x, z) + 68), z);
+    this.pos.set(x, Math.max(438, this.ground(x, z) + 52), z);
     this.quat.setFromEuler(_e.set(0, heading, 0, 'YXZ'));
     this.vel.set(0, 0, -46).applyQuaternion(this.quat); this.rates.set(0, 0, 0);
     this.power = 0.45; this.beat = 7; this.sweep = 0; this.onGround = false; this.crashed = false; this.crashT = 0;

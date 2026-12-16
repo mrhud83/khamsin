@@ -102,7 +102,7 @@ let chaseDist = 26;
 const chaseYaw = { v: 0 };
 const headOff = new THREE.Vector3(), headVel = new THREE.Vector3();
 let fade = 0, fadeT = 1, time = 0, cabinSun = 1, sunVis = 1;
-const cockpitLook = -0.222;
+const cockpitLook = -0.242;
 const tmpV = new THREE.Vector3(), tmpV2 = new THREE.Vector3(), tmpQ = new THREE.Quaternion(), tmpE = new THREE.Euler();
 
 function respawn() { flight.reset(); fade = 0; look.tyaw = look.yaw = 0; }
@@ -177,7 +177,11 @@ function placeCameras(dt) {
     // lean into the look direction a little, like a pilot peering round a frame
     tmpV2.x += -Math.sin(look.yaw) * 0.06; tmpV2.z += (1 - Math.cos(look.yaw)) * 0.05;
     camC.position.copy(tmpV2).applyMatrix4(craft.root.matrixWorld);
-    tmpE.set(look.pitch, look.yaw, flight.rates.z * -0.02, 'YXZ'); tmpQ.setFromEuler(tmpE);
+    // Narrow displays see more of the overhead canopy. Re-aim that wider vertical
+    // field over the nose while retaining the pilot's look and the aircraft's attitude.
+    const portraitFraming = 1 - THREE.MathUtils.smoothstep(camC.aspect, 0.53, 1.05);
+    const pitch = look.pitch - 0.155 * portraitFraming;
+    tmpE.set(pitch, look.yaw, flight.rates.z * -0.02, 'YXZ'); tmpQ.setFromEuler(tmpE);
     camC.quaternion.copy(flight.quat).multiply(tmpQ);
     const landscapeFov = 58 + Math.min(7, sp * 0.045);
     // Keep the handgrips in frame on portrait screens without expanding the landscape view.
@@ -209,7 +213,7 @@ function render(dt) {
   Object.assign(state, { speed: flight.speed, alt: flight.pos.y, agl: flight.agl, vs: flight.vs, beat: flight.beat, power: flight.power, pitch: flight.pitch, roll: flight.roll, heading: flight.heading, headingDeg: -flight.heading * 180 / Math.PI, x: flight.pos.x, z: flight.pos.z, sweep: flight.sweep, fwd: Math.min(1, flight.fwdSpeed / 60), inPitch: inp.pitch, inRoll: inp.roll, inYaw: inp.yaw, inLift: inp.lift, sun: sunVis, cabinSun, assist: flight.assist, crashed: flight.crashed });
   craft.update(dt, state);
   craft.setInside(view === 'cockpit');
-  acScene.environmentIntensity = view === 'cockpit' ? 0.36 : 0.87;
+  acScene.environmentIntensity = view === 'cockpit' ? 0.40 : 0.87;
   sound.update(state, view === 'cockpit');
   // focus of the near shadow map: ahead of the camera, on the ground
   tmpV.set(0, 0, -1).applyQuaternion(camW.quaternion); tmpV2.copy(camW.position).addScaledVector(tmpV, 150); tmpV2.y = Math.min(tmpV2.y, 220);
