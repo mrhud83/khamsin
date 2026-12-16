@@ -53,18 +53,18 @@ export function rockRelief(x, z) {
     const wide = noise(u * 3.6 + f.seed * 7, v * 4.1 + 13);
     const joints = noise(u * 9.4 + v * 2.4 + 19, v * 2.5 + f.seed * 7);
     const chip = noise(dx / 19 + f.seed * 6, dz / 14 + 13);
-    const cut = (1 - fade(Math.abs(joints - 0.50) / 0.22)) * 0.087;
-    const r = planes + (wide - 0.51) * 0.20 + (chip - 0.48) * 0.047;
+    const erodedShelf = fade((430 - f.height) / 115);
+    const cut = (1 - fade(Math.abs(joints - 0.50) / 0.22)) * (0.087 - 0.030 * erodedShelf);
+    const r = planes + (wide - 0.51) * 0.20 + (chip - 0.48) * (0.047 - 0.026*erodedShelf);
     const talus = 0.30 * fade((1.27 - r) / 0.67);
-    const lowerBed = 0.21 * fade((0.94 - r - cut * 0.7) / 0.094);
-    const middleBed = 0.25 * fade((0.79 - r - cut) / 0.073);
-    const cap = 0.22 * fade((0.650 - r - cut * 1.2 + v * 0.042) / 0.055);
+    const lowerBed = 0.21 * fade((0.94 - r - cut * 0.7) / (0.094 + 0.09*erodedShelf));
+    const middleBed = 0.25 * fade((0.79 - r - cut) / (0.073 + 0.11*erodedShelf));
+    const cap = 0.22 * fade((0.650 - r - cut * 1.2 + v * 0.042) / (0.055 + 0.14*erodedShelf));
     const split = (1 - fade(Math.abs(u + v * 0.36 + 0.20) / 0.13)) * fade((v - 0.05) / 0.50);
-    const flake = noise(dx / 11.0 + dz / 36.0 + 4.1, dz / 17.0 + f.seed * 3);
-    const crown = (wide - 0.48) * 0.069 + (chip - 0.51) * 0.043
-      + (flake - 0.49) * 0.026 - split * 0.07 - v * 0.018;
+    const crown = (wide - 0.48) * 0.069 + (chip - 0.51) * (0.043 - 0.024*erodedShelf)
+      - split * (0.07 - 0.035*erodedShelf) - v * 0.018;
     const fragments = fade((1.16 - r) / 0.13) * fade((r - 0.78) / 0.19)
-      * fade((chip - 0.53) / 0.40) * 0.080;
+      * fade((chip - 0.53) / 0.40) * (0.080 - 0.046*erodedShelf);
     relief = Math.max(relief, f.height * (talus + lowerBed + middleBed + cap + fragments
       + crown * fade((1.21 - r) / 0.58)));
   }
