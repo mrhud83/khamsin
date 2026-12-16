@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { buildCityDetails } from './city-details.js';
 
 // The citadel is modelled and lit offline (pipeline/citadel_gen.py, citadel_bake.py):
 // real recessed openings, galleries and stairs, with path-traced sky light and sun bounce stored per vertex.
@@ -64,6 +65,9 @@ export async function loadCitadel(renderer, terrain) {
     chunks.push(cg);
   }
 
+  const details = buildCityDetails();
+  chunks.push(details);
+
   // top-down height map rendered from the mesh itself: collision, contact shade on the ground, sand at wall feet
   const rt = new THREE.WebGLRenderTarget(HM_RES, HM_RES, { depthBuffer: true, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
   const mat = new THREE.ShaderMaterial({
@@ -71,7 +75,9 @@ export async function loadCitadel(renderer, terrain) {
     vertexShader: `out float vY; void main(){ vY = position.y; gl_Position = vec4((position.x - ${HM_CX.toFixed(1)})/${HM_HALF.toFixed(1)}, (position.z - ${HM_CZ.toFixed(1)})/${HM_HALF.toFixed(1)}, -position.y/1300.0, 1.0); }`,
     fragmentShader: `precision highp float; in float vY; out vec4 o; void main(){ float h = clamp((vY + 100.0)/1200.0, 0.0, 1.0)*255.0; o = vec4(floor(h)/255.0, fract(h), 0.0, 1.0); }`,
   });
-  const sc = new THREE.Scene(); const m = new THREE.Mesh(geometry, mat); m.frustumCulled = false; sc.add(m);
+  const sc = new THREE.Scene(); const m = new THREE.Mesh(geometry, mat); m.frustumCulled = false;
+  const detailHeight = new THREE.Mesh(details, mat); detailHeight.frustumCulled = false;
+  sc.add(m, detailHeight);
   const prev = renderer.getRenderTarget(), pc0 = renderer.getClearColor(new THREE.Color()), pa = renderer.getClearAlpha();
   renderer.setRenderTarget(rt); renderer.setClearColor(0x000000, 0); renderer.clear(); renderer.render(sc, new THREE.Camera());
   const px = new Uint8Array(HM_RES * HM_RES * 4); renderer.readRenderTargetPixels(rt, 0, 0, HM_RES, HM_RES, px);
@@ -92,6 +98,6 @@ export async function loadCitadel(renderer, terrain) {
     // the higher of the surrounding cells: walls are vertical, never a ramp
     return Math.max(hm[q], hm[q + 1], hm[q + HM_RES], hm[q + HM_RES + 1]);
   };
-  return { geometry, chunks, heightTex, sampleHM, beacons: meta.beacons.map((b) => new THREE.Vector3(b[0], terraceHeight(b[1]), b[2])), solids: meta.solids, triCount: nq * 2, aScale: meta.aScale };
+  return { geometry, details, chunks, heightTex, sampleHM, beacons: meta.beacons.map((b) => new THREE.Vector3(b[0], terraceHeight(b[1]), b[2])), solids: meta.solids, triCount: nq * 2, aScale: meta.aScale };
 }
 

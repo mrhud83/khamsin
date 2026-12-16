@@ -2,8 +2,8 @@ import * as THREE from 'three';
 import { loadTerrain } from './terrain.js';
 import { loadCitadel, HM_HALF, HM_CX, HM_CZ } from './citadel.js';
 
-export const SUN_DIR = new THREE.Vector3(-0.80, 0.22, 0.55).normalize();
-export const SUN_COLOR = new THREE.Vector3(1.0, 0.82, 0.61).multiplyScalar(3.02);
+export const SUN_DIR = new THREE.Vector3(-0.963, 0.106, 0.248).normalize();
+export const SUN_COLOR = new THREE.Vector3(1.0, 0.72, 0.41).multiplyScalar(3.55);
 
 const ATMO = /* glsl */`
 uniform vec3 uSunDir;
@@ -16,9 +16,9 @@ float vnoise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
 vec3 skyBase(vec3 d){
   float mu = max(dot(d, uSunDir), 0.0);
   float h = max(d.y, 0.0);
-  vec3 zen = vec3(0.195, 0.26, 0.34);
-  vec3 mid = vec3(0.63, 0.60, 0.54);
-  vec3 hor = vec3(1.61, 1.28, 0.85);
+  vec3 zen = vec3(0.142, 0.209, 0.306);
+  vec3 mid = vec3(0.51, 0.46, 0.41);
+  vec3 hor = vec3(1.40, 0.94, 0.52);
   float t = pow(1.0 - h, 2.4);
   vec3 c = mix(zen, mid, smoothstep(0.0, 0.75, t));
   c = mix(c, hor, pow(t, 2.8));
@@ -54,9 +54,9 @@ vec3 applyFog(vec3 col, vec3 wp){
       + windDust(cameraPosition + ray*0.86)) / 3.0;
     dustRate *= smoothstep(18.0, 90.0, dist) * (1.0 - smoothstep(9500.0, 14000.0, dist));
   }
-  float dust = dist * mix(4.7e-4, 7.8e-4, smoothstep(230.0, 2200.0, dist)) * dustRate;
+  float dust = dist * mix(2.4e-4, 7.8e-4, smoothstep(440.0, 2600.0, dist)) * dustRate;
   float mu = max(dot(dir, uSunDir), 0.0);
-  vec3 dustLight = vec3(1.43, 1.04, 0.64) * (1.0 + 0.72*pow(mu, 7.0));
+  vec3 dustLight = vec3(1.29, 0.92, 0.57) * (1.0 + 0.72*pow(mu, 7.0));
   float total = haze + dust;
   vec3 scatter = mix(fogColor(dir), dustLight, dust/max(total, 1e-4));
   float transmittance = exp(-total);
@@ -273,7 +273,7 @@ void main(){
   float isRoof = smoothstep(0.75, 0.9, Ng.y);
   float isTown = step(2.5, type) * step(type, 3.5);
   float isFin = step(1.5, type) * step(type, 2.5);
-  float isPave = step(6.5, type);
+  float isPave = step(6.5, type)*step(type, 7.5);
   vec3 face = vW / 7.3;
   vec3 base = triC(uConC, face, w);
   vec3 base2 = triC(uConC, face.zxy * vec3(0.91, 1.17, 1.05) + 0.43, w.zxy);
@@ -298,9 +298,9 @@ void main(){
   float joint = max(lineAA(cf.x, 0.009)*(0.16 + isTown*0.56), lineAA(cf.y, 0.013)) * lodFar;
   joint *= mix(0.32, 1.0, isRoof) * (1.0 - 0.78*isFin);
   float stone = hash21(cid + rnd*31.0);
-  float jn = 1.0 - smoothstep(200.0, 800.0, dist);
+  float jn = 1.0 - smoothstep(290.0, 1100.0, dist);
   alb *= 0.97 + 0.065*stone*lodFar;
-  alb *= 1.0 - 0.17*joint*jn;
+  alb *= 1.0 - 0.34*joint*jn;
   // Chalky surface loss spreads in irregular patches across the large slabs.
   float mineral = vnoise(vec2(u/21.0, y/14.0)) * 0.66 + m1*0.34;
   float patina = smoothstep(0.43, 0.68, mineral + (base2.r - 0.5)*0.19);
@@ -339,14 +339,22 @@ void main(){
     alb = mix(alb, sandC*0.7, 0.25*sn2);
   }
   if (type > 5.5 && type < 6.5) alb = vec3(0.016, 0.014, 0.012);
-  vec3 N = triN(uConN, face, Ng, w, 0.9*(1.0 - sandAmt*0.7));
-  N = normalize(mix(N, triN(uConN, vW/1.9, Ng, w, 0.62), nearK*0.42*(1.0-sandAmt)));
+  // Bronze screens and iron straps use the same relief and directional light.
+  if (type > 7.5) alb = vec3(0.15, 0.095, 0.055) * (0.54 + 0.79*m1);
+  float chiselled = vnoise(vec2(u*1.34, y*0.96) + vec2(base2.r*0.35, m1));
+  alb *= 1.0 - (0.13 + 0.10*joint)*jn*smoothstep(0.46, 0.82, chiselled);
+  vec3 N = triN(uConN, face, Ng, w, 1.26*(1.0 - sandAmt*0.7));
+  N = normalize(mix(N, triN(uConN, vW/1.9, Ng, w, 0.84), nearK*0.48*(1.0-sandAmt)));
   float ndl = max(dot(N, uSunDir), 0.0) * smoothstep(-0.02, 0.06, dot(Ng, uSunDir));
   float sh = citadelShadow(vW, Ng) * craftShadow(vW);
-  vec3 amb = A * vec3(0.66, 0.70, 0.76) * 0.78 + B * SUN_COL * 1.15;
+  vec3 amb = A * vec3(0.60, 0.66, 0.77) * 0.69 + B * SUN_COL * 0.68;
   // a little directionality for the sky term so relief reads in shade
   amb *= 0.82 + 0.18*dot(N, normalize(Ng + vec3(0.0, 0.6, 0.0)));
-  vec3 col = alb * (SUN_COL * ndl * sh + amb);
+  float wornEdge = smoothstep(0.48, 0.80, base2.r)*0.10 + 0.05;
+  vec3 eye = normalize(cameraPosition - vW);
+  float sheen = pow(max(dot(normalize(uSunDir + eye), N), 0.0), 28.0)
+    * wornEdge * sh * smoothstep(0.0, 0.17, dot(Ng,uSunDir)) * (1.0 - sandAmt*0.8);
+  vec3 col = alb * (SUN_COL * ndl * sh + amb) + SUN_COL * sheen * mix(0.14, 0.42, step(7.5,type));
   outColor = vec4(applyFog(col, vW), 1.0);
 }`;
 
@@ -485,7 +493,7 @@ export async function buildWorld(renderer, quality, progress) {
   const depthMat = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, colorWrite: false });
   const shScene = new THREE.Scene();
   const shMesh = new THREE.Mesh(cit.geometry, depthMat); shMesh.frustumCulled = false;
-  shScene.add(shMesh, new THREE.Mesh(tgeo.patch, depthMat));
+  shScene.add(shMesh, new THREE.Mesh(cit.details, depthMat), new THREE.Mesh(tgeo.patch, depthMat));
   const shCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 6000);
   const bias = new THREE.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
   const tmp = new THREE.Vector3(), right = new THREE.Vector3(), upv = new THREE.Vector3();

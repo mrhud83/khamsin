@@ -31,7 +31,7 @@ export class Post {
         o = vec4(mix(texture(base, vUv).rgb, s/16.0, mixk), 1.0);
       }`, { t: { value: null }, base: { value: null }, px: { value: new THREE.Vector2() }, mixk: { value: 0.6 } });
     this.final = pass(`precision highp float; in vec2 vUv; out vec4 o;
-      uniform sampler2D t; uniform sampler2D bloom; uniform float exposure; uniform float time; uniform vec2 res; uniform float fade; uniform vec2 sunUv; uniform float sunVis;
+      uniform sampler2D t; uniform sampler2D bloom; uniform float exposure; uniform float time; uniform vec2 res; uniform vec2 sunUv; uniform float sunVis;
       vec3 film(vec3 x){ return clamp(x*(2.51*x+0.03)/(x*(2.43*x+0.59)+0.14), 0.0, 1.0); }
       float h(vec2 p){ vec3 p3 = fract(vec3(p.xyx)*0.1031); p3 += dot(p3, p3.yzx+33.33); return fract((p3.x+p3.y)*p3.z); }
       void main(){
@@ -59,8 +59,8 @@ export class Post {
         col = pow(col, vec3(1.0/2.2));
         float lum = dot(col, vec3(0.3, 0.59, 0.11));
         col += (h(gl_FragCoord.xy + fract(time)*97.0) - 0.5)*0.014*(1.0 - 0.7*lum);
-        o = vec4(col*fade, 1.0);
-      }`, { t: { value: null }, bloom: { value: null }, exposure: { value: 1 }, time: { value: 0 }, res: { value: new THREE.Vector2() }, fade: { value: 1 }, sunUv: { value: new THREE.Vector2(0.5, 0.5) }, sunVis: { value: 0 } });
+        o = vec4(col, 1.0);
+      }`, { t: { value: null }, bloom: { value: null }, exposure: { value: 1 }, time: { value: 0 }, res: { value: new THREE.Vector2() }, sunUv: { value: new THREE.Vector2(0.5, 0.5) }, sunVis: { value: 0 } });
     this.resize(1, 1);
   }
   resize(w, h) {
@@ -78,7 +78,7 @@ export class Post {
     this.final.uniforms.res.value.set(w, h);
   }
   blit(mat, target) { this.quad.material = mat; this.r.setRenderTarget(target); this.r.render(this.scene, this.cam); }
-  render(time, fade) {
+  render(time) {
     const r = this.r;
     let src = this.main.texture, sw = this.w, sh = this.h;
     for (let i = 0; i < this.chain.length; i++) {
@@ -92,7 +92,7 @@ export class Post {
       u.px.value.set(1 / this.chain[i + 1].width, 1 / this.chain[i + 1].height);
       this.blit(this.up, this.ups[i]); low = this.ups[i].texture;
     }
-    const f = this.final.uniforms; f.t.value = this.main.texture; f.bloom.value = low; f.exposure.value = this.exposure; f.time.value = time; f.fade.value = fade;
+    const f = this.final.uniforms; f.t.value = this.main.texture; f.bloom.value = low; f.exposure.value = this.exposure; f.time.value = time;
     this.blit(this.final, null);
     r.setRenderTarget(null);
   }
