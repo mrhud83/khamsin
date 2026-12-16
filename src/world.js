@@ -3,7 +3,7 @@ import { loadTerrain } from './terrain.js';
 import { loadCitadel, HM_HALF, HM_CX, HM_CZ } from './citadel.js';
 
 export const SUN_DIR = new THREE.Vector3(-0.963, 0.106, 0.248).normalize();
-export const SUN_COLOR = new THREE.Vector3(1.0, 0.72, 0.41).multiplyScalar(3.55);
+export const SUN_COLOR = new THREE.Vector3(1.0, 0.66, 0.32).multiplyScalar(3.78);
 
 const ATMO = /* glsl */`
 uniform vec3 uSunDir;
@@ -18,7 +18,7 @@ vec3 skyBase(vec3 d){
   float h = max(d.y, 0.0);
   vec3 zen = vec3(0.142, 0.209, 0.306);
   vec3 mid = vec3(0.51, 0.46, 0.41);
-  vec3 hor = vec3(1.40, 0.94, 0.52);
+  vec3 hor = vec3(1.33, 0.85, 0.45);
   float t = pow(1.0 - h, 2.4);
   vec3 c = mix(zen, mid, smoothstep(0.0, 0.75, t));
   c = mix(c, hor, pow(t, 2.8));
@@ -263,7 +263,7 @@ in vec3 vW; in vec3 vV; flat in vec2 vInfo; in vec3 vA; in vec3 vB; out vec4 out
 uniform sampler2D uConC, uConN, uConM, uSandC;
 uniform float uAScale;
 ${ATMO}${SHADOW}${TRI}
-float lineAA(float x, float w){ float fw = fwidth(x)*1.2; float d = min(x, 1.0 - x); return 1.0 - smoothstep(w, w + fw, d); }
+float lineAA(float x, float w){ float fw = max(fwidth(x)*1.2, 0.0005); float d = min(x, 1.0 - x); return 1.0 - smoothstep(w, w + fw, d); }
 void main(){
   // true face normal from the surface itself
   vec3 Ng = normalize(normalize(cross(dFdx(vV), dFdy(vV))) * mat3(viewMatrix));
