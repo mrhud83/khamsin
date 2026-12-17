@@ -1,0 +1,143 @@
+name: Check cinematic flight renders
+on:
+  push:
+    branches: [codex/cinematic-flight]
+    paths: ['.github/workflows/check-cinematic-render.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: |
+          npm install --no-save --package-lock=false playwright
+          npx playwright install --with-deps chromium
+      - name: Check live scene controls and cameras in Chromium
+        run: |
+          npm run preview -- --host 127.0.0.1 --port 5173 > /tmp/khamsin-vite.log 2>&1 &
+          mkdir -p /tmp/khamsin-captures
+          curl -fsS --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:5173/ > /dev/null
+          node <<'NODE'
+          const { chromium } = require('playwright');
+          const fs = require('node:fs');
+          (async () => {
+            const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+            const errors = [];
+            try {
+              const page = await browser.newPage({ viewport: { width: 864, height: 486 }, hasTouch: true });
+              page.on('pageerror', (e) => errors.push(e.message));
+              page.on('console', (m) => { if (m.type() === 'error' && !m.location().url.endsWith('/favicon.ico')) errors.push(m.text()); });
+              page.on('response', (r) => { if (r.status() >= 400 && !r.url().endsWith('/favicon.ico')) errors.push(r.status() + ' ' + r.url()); });
+              await page.addInitScript(() => { window.__hold = true; });
+              await page.goto('http://127.0.0.1:5173/#debug');
+              await page.waitForFunction(() => window.__ready, null, { timeout: 150000 });
+              const show = page.locator('#scene-toggle');
+              await show.click();
+              if (!await page.locator('#scene-panel').isVisible()) throw Error('Scene panel did not open');
+              const setTime = async (value) => {
+                await page.selectOption('#scene-time', value);
+                await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+              };
+              const setRange = async (id, value) => {
+                await page.locator(id).evaluate((el, v) => {
+                  el.value = v;
+                  el.dispatchEvent(new Event('input', { bubbles:true }));
+                }, value);
+              };
+              const pos = [-238,168,1065];
+              const capture = async (name, reset = true) => {
+                const result = await page.evaluate((params) => {
+                  const url = window.__shot(params);
+                  const source = document.querySelector('canvas');
+                  const small = document.createElement('canvas');
+                  small.width = 48; small.height = 27;
+                  const ctx = small.getContext('2d');
+                  ctx.drawImage(source,0,0,48,27);
+                  const pixels = [...ctx.getImageData(0,0,48,27).data].filter((_, i) => i % 4 !== 3);
+                  return {url, pixels, spread: new Set(pixels).size, mean: pixels.reduce((a,b) => a + b, 0) / pixels.length};
+                }, reset ? {pos, yaw:-0.205, frames:1} : {frames:1});
+                fs.writeFileSync('/tmp/khamsin-captures/' + name + '.jpg', Buffer.from(result.url.split(',')[1], 'base64'));
+                if (result.spread < 40) errors.push(name + ' rendered a nearly blank frame');
+                return result;
+              };
+              const difference = (a, b) => a.pixels.reduce((total, color, i) => total + Math.abs(color - b.pixels[i]), 0) / a.pixels.length;
+              const golden = await capture('golden');
+              await setRange('#scene-exposure', '1.5');
+              const brighter = await capture('exposure');
+              if (brighter.mean < golden.mean + 16 || await page.locator('#scene-exposure-value').textContent() !== '+1.5 EV') errors.push('Exposure slider did not brighten the frame');
+              await setRange('#scene-exposure', '0');
+              await setRange('#scene-dust', '0');
+              const air = await capture('clear');
+              await setRange('#scene-dust', '200');
+              const dust = await capture('dust');
+              if (difference(air, dust) < 5) errors.push('Dust slider did not change the atmosphere');
+              await page.locator('#scene-reset').click();
+              await page.selectOption('#scene-camera', 'wing');
+              const wing = await capture('side-tracking');
+              await setTime('noon');
+              const noon = await capture('midday');
+              if (difference(wing, noon) < 18) errors.push('Midday did not change the lighting');
+              await page.selectOption('#scene-camera', 'high');
+              const high = await capture('high-wide');
+              if (difference(noon, high) < 14) errors.push('Camera selector did not change the shot');
+              await setTime('dusk');
+              const dusk = await capture('dusk');
+              if (high.mean < dusk.mean + 14) errors.push('After sunset did not darken the lighting');
+              await page.locator('#scene-reset').click();
+              if (await page.inputValue('#scene-time') !== 'sunset' || await page.inputValue('#scene-dust') !== '100' || await page.inputValue('#scene-exposure') !== '0' || await page.inputValue('#scene-camera') !== 'cockpit') errors.push('Scene reset did not restore all defaults');
+              await show.click();
+              await page.keyboard.press('KeyC');
+              if (await page.inputValue('#scene-camera') !== 'chase') errors.push('C did not cycle the camera');
+              await page.keyboard.press('KeyG');
+              if (!await page.locator('#scene-panel').isVisible()) errors.push('G did not open the scene panel');
+              await page.setViewportSize({width:390,height:667});
+              await page.locator('#scene-time').scrollIntoViewIfNeeded();
+              if (!await page.locator('#scene-time').isVisible()) errors.push('Scene panel is inaccessible in portrait');
+              if (errors.length) throw Error(errors.join('\n'));
+            } finally {
+              await browser.close();
+            }
+          })().catch(error => { fs.writeFileSync('/tmp/khamsin-captures/error.txt', error.stack); console.error(error); process.exitCode = 1; });
+          NODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cinematic-frames
+          path: /tmp/khamsin-captures
+          retention-days: 1
+
+  frame-review:
+    needs: render
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: cinematic-frames
+          path: /tmp/captures
+      - uses: actions/checkout@v4
+      - name: Make captured frames briefly available for visual review
+        run: |
+          git switch --orphan codex/khamsin-scene-review
+          mkdir captures
+          cp /tmp/captures/* captures/
+          git add captures/
+          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -m "Temporary Chromium render review"
+          git push origin HEAD:refs/heads/codex/khamsin-scene-review
+          sleep 360
+          git push origin --delete codex/khamsin-scene-review
