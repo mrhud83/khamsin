@@ -1,0 +1,64 @@
+name: Sample Wadi Rum elevation
+on:
+  push:
+    branches: [codex/terrace-looks]
+    paths: ['.github/workflows/sample-wadi-rum.yml']
+permissions:
+  contents: write
+jobs:
+  sample:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install numpy Pillow
+      - name: Sample public Mapzen Terrarium elevation tiles in meters
+        run: |
+          mkdir -p public/data
+          python <<'PY'
+          from concurrent.futures import ThreadPoolExecutor
+          from io import BytesIO
+          from math import radians, cos, pi, asinh, tan
+          from urllib.request import urlopen
+          import numpy as np
+          from PIL import Image
+          zoom = 12
+          latitude, longitude = 29.578, 35.423
+          extent = 14000
+          res = 768
+          span = 256 * 2**zoom
+          px = span * (longitude + 180) / 360
+          py = span * (1 - asinh(tan(radians(latitude))) / pi) / 2
+          scale = span / (2*pi*6378137*cos(radians(latitude)))
+          axis = ((np.arange(res) + 0.5) * 2*extent/res - extent) * scale
+          x0 = int(np.floor((px + axis[0] - 2)/256))
+          y0 = int(np.floor((py + axis[0] - 2)/256))
+          x1 = int(np.floor((px + axis[-1] + 2)/256))
+          y1 = int(np.floor((py + axis[-1] + 2)/256))
+          mosaic = np.zeros(((y1-y0+1)*256, (x1-x0+1)*256), np.float32)
+          def tile(pair):
+              x, y = pair
+              url = f'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{zoom}/{x}/{y}.png'
+              with urlopen(url, timeout=25) as response:
+                  rgb = np.asarray(Image.open(BytesIO(response.read())).convert('RGB'), np.float32)
+              return x, y, rgb[:,:,0]*256 + rgb[:,:,1] + rgb[:,:,2]/256 - 32768
+          with ThreadPoolExecutor(max_workers=8) as pool:
+              for x, y, h in pool.map(tile, [(x,y) for y in range(y0,y1+1) for x in range(x0,x1+1)]):
+                  i, j = (x-x0)*256, (y-y0)*256
+                  mosaic[j:j+256,i:i+256] = h
+          u, v = np.meshgrid(px + axis - x0*256 - 0.5, py + axis - y0*256 - 0.5)
+          i, j = u.astype(int), v.astype(int)
+          a, b = u-i, v-j
+          h = (mosaic[j,i]*(1-a) + mosaic[j,i+1]*a)*(1-b) + (mosaic[j+1,i]*(1-a) + mosaic[j+1,i+1]*a)*b
+          print('Terrain elevations (meters)', np.percentile(h,[0,10,50,90,100]))
+          packed = np.rint(h*16).clip(0,65535).astype(np.uint16)
+          out = np.zeros((res,res,3),np.uint8)
+          out[:,:,0], out[:,:,1] = packed >> 8, packed & 255
+          Image.fromarray(out).save('public/data/wadi-rum.png', optimize=True)
+          PY
+          git add public/data/wadi-rum.png
+          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -m 'Add Wadi Rum elevation sampled from Mapzen Terrain Tiles'
+          git push
