@@ -22,25 +22,15 @@ export async function loadTerrain(sunDir) {
   // high sun cannot cast the long ridge shadows visible at this angle.
   const lightRes = Math.min(R, 1024);
   const lightCell = (2 * half) / lightRes;
-  const lightData = new Uint8Array(lightRes * lightRes * 2);
-  const raySteps = [];
-  for (let d = lightCell; d <= 18000; d *= 1.28) {
-    raySteps.push({ x: d * sunDir.x, z: d * sunDir.z, y: d * sunDir.y + lightCell * 0.23, penumbra: Math.max(3.0, d * 0.012) });
-  }
+  const baseSamples = new Float32Array(lightRes * lightRes);
+  const currentLight = new Uint8Array(lightRes * lightRes * 2);
   const curvatureRadii = [55, 155];
   for (let j = 0; j < lightRes; j++) {
     const z = (j + 0.5) * lightCell - half;
     for (let i = 0; i < lightRes; i++) {
       const x = (i + 0.5) * lightCell - half;
-      const h = baseHeight(x, z);
-      let sun = 1;
-      for (const step of raySteps) {
-        const clearance = h + step.y - baseHeight(x + step.x, z + step.z);
-        sun = Math.min(sun, 0.5 + clearance / step.penumbra);
-        if (sun <= 0) break;
-      }
-      const k = (j * lightRes + i) * 2;
-      lightData[k] = Math.round(Math.max(0, sun) * 255);
+      const h = baseHeight(x, z), k = j * lightRes + i;
+      baseSamples[k] = h;
       // Concavity isolates the eroded gullies and talus fans at mountain scale.
       let concavity = 0;
       if (h > 70) {
@@ -50,14 +40,46 @@ export async function loadTerrain(sunDir) {
           concavity += (surround * 0.25 - h) / radius;
         }
       }
-      lightData[k + 1] = Math.round(Math.max(0, Math.min(255, 128 + concavity * 310)));
+      currentLight[k * 2 + 1] = Math.round(Math.max(0, Math.min(255, 128 + concavity * 310)));
     }
   }
-  const reliefTex = new THREE.DataTexture(lightData, lightRes, lightRes, THREE.RGFormat);
+  const reliefTex = new THREE.DataTexture(currentLight, lightRes, lightRes, THREE.RGFormat);
   reliefTex.minFilter = THREE.LinearMipmapLinearFilter;
   reliefTex.magFilter = THREE.LinearFilter;
   reliefTex.generateMipmaps = true;
-  reliefTex.needsUpdate = true;
+
+  const shadowCache = new Map();
+  function setSun(direction) {
+    const key = direction.toArray().join(',');
+    let shadow = shadowCache.get(key);
+    if (!shadow) {
+      shadow = new Uint8Array(baseSamples.length);
+      if (direction.y > 0) {
+        const rays = [];
+        for (let d = lightCell; d <= 18000; d *= 1.28) {
+          rays.push({ x: d * direction.x, z: d * direction.z, y: d * direction.y + lightCell * 0.23, penumbra: Math.max(3.0, d * 0.012) });
+        }
+        for (let j = 0; j < lightRes; j++) {
+          const z = (j + 0.5) * lightCell - half;
+          for (let i = 0; i < lightRes; i++) {
+            const k = j * lightRes + i, h = baseSamples[k];
+            const x = (i + 0.5) * lightCell - half;
+            let sun = 1;
+            for (const step of rays) {
+              const clearance = h + step.y - baseHeight(x + step.x, z + step.z);
+              sun = Math.min(sun, 0.5 + clearance / step.penumbra);
+              if (sun <= 0 || h + step.y > meta.hmax + step.penumbra) break;
+            }
+            shadow[k] = Math.round(Math.max(0, sun) * 255);
+          }
+        }
+      }
+      shadowCache.set(key, shadow);
+    }
+    for (let i = 0; i < shadow.length; i++) currentLight[i * 2] = shadow[i];
+    reliefTex.needsUpdate = true;
+  }
+  setSun(sunDir);
   const tex = (name) => new Promise((res) => new THREE.TextureLoader().load(`data/${name}.webp`, (t) => { t.flipY = false; t.colorSpace = THREE.NoColorSpace; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = 4; res(t); }));
   const [nTex, lTex] = await Promise.all([tex('terrain_n'), tex('terrain_l')]);
   const coord = (t) => Math.sign(t) * (0.5 * Math.abs(t) + 0.5 * Math.abs(t) ** 3) * half;
@@ -121,5 +143,5 @@ export async function loadTerrain(sunDir) {
     });
     return { basin: mesh(axis, axis, baseHeight, { left, right, near, far }), patch };
   }
-  return { H, R, half, cell, height, geometry, nTex, lTex, reliefTex };
+  return { H, R, half, cell, height, geometry, nTex, lTex, reliefTex, setSun };
 }

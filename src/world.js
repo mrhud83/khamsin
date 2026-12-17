@@ -3,13 +3,20 @@ import { loadTerrain } from './terrain.js';
 import { SURFACE_SAMPLING } from './surface-sampling.js';
 import { loadCitadel, HM_HALF, HM_CX, HM_CZ } from './citadel.js';
 
-export const SUN_DIR = new THREE.Vector3(-0.967, 0.045, 0.246).normalize();
-export const SUN_COLOR = new THREE.Vector3(1.0, 0.71, 0.43).multiplyScalar(3.75);
+export const TIME_OF_DAY = {
+  dawn: { direction: [0.92, 0.12, -0.39], color: [3.2, 1.88, 1.17], daylight: 0.09 },
+  noon: { direction: [-0.34, 0.88, -0.32], color: [3.73, 3.52, 3.13], daylight: 1.0 },
+  afternoon: { direction: [-0.90, 0.31, 0.31], color: [3.91, 3.14, 2.18], daylight: 0.45 },
+  sunset: { direction: [-0.967, 0.045, 0.246], color: [3.75, 2.663, 1.612], daylight: 0 },
+  dusk: { direction: [-0.95, -0.046, 0.30], color: [0, 0, 0], daylight: -1 },
+};
 
 const ATMO = /* glsl */`
 uniform vec3 uSunDir;
 uniform float uTime;
-const vec3 SUN_COL = vec3(${SUN_COLOR.x.toFixed(3)}, ${SUN_COLOR.y.toFixed(3)}, ${SUN_COLOR.z.toFixed(3)});
+uniform vec3 uSunColor;
+uniform float uDaylight;
+uniform float uDust;
 float hash11(float p){ p = fract(p*0.1031); p *= p+33.33; p *= p+p; return fract(p); }
 float hash21(vec2 p){ vec3 p3 = fract(vec3(p.xyx)*0.1031); p3 += dot(p3, p3.yzx+33.33); return fract((p3.x+p3.y)*p3.z); }
 float vnoise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
@@ -22,12 +29,20 @@ vec3 skyBase(vec3 d){
   vec3 hor = vec3(0.43, 0.344, 0.251);
   vec3 c = mix(zen, mid, exp(-h*3.2));
   c = mix(c, hor, exp(-h*13.0));
-  c += vec3(1.0, 0.68, 0.38) * (0.13*pow(mu, 7.0) + 1.38*pow(mu, 160.0)) * (0.20 + 0.80*exp(-h*5.0));
+  float day = max(uDaylight, 0.0), dusk = max(-uDaylight, 0.0);
+  vec3 clearSky = mix(vec3(0.21, 0.36, 0.54), vec3(0.82, 0.84, 0.81), exp(-h*4.0));
+  c = mix(c, clearSky, day*0.70);
+  vec3 duskSky = mix(vec3(0.050, 0.061, 0.087), vec3(0.16, 0.109, 0.089), exp(-h*10.0));
+  c = mix(c, duskSky, dusk);
+  c += vec3(1.0, 0.68, 0.38) * mix(1.0, 0.44, abs(uDaylight)) * (0.13*pow(mu, 7.0) + 1.38*pow(mu, 160.0)) * (0.20 + 0.80*exp(-h*5.0));
   return c;
 }
 vec3 fogColor(vec3 d){
   float mu = max(dot(d, uSunDir), 0.0);
-  return vec3(0.34, 0.287, 0.225) + vec3(0.31, 0.195, 0.081)*pow(mu, 13.0);
+  vec3 ambient = vec3(0.34, 0.287, 0.225);
+  ambient = mix(ambient, vec3(0.67, 0.70, 0.71), max(uDaylight, 0.0));
+  ambient = mix(ambient, vec3(0.091, 0.089, 0.105), max(-uDaylight, 0.0));
+  return ambient + vec3(0.31, 0.195, 0.081)*pow(mu, 13.0)*(1.0 - abs(uDaylight)*0.78);
 }
 float windDust(vec3 p){
   // Broad sheets of grit drift along the basin. Wind stretches the density
@@ -53,15 +68,15 @@ vec3 applyFog(vec3 col, vec3 wp){
   // Sample along the actual sightline so foreground rocks occlude the dust.
   // Fade the variation at the horizon where the individual sheets overlap.
   float dustRate = 0.0;
-  if (dist > 18.0 && dist < 14000.0) {
+  if (uDust > 0.0 && dist > 18.0 && dist < 14000.0) {
     dustRate = (windDust(cameraPosition + ray*0.21)
       + windDust(cameraPosition + ray*0.54)
       + windDust(cameraPosition + ray*0.86)) / 3.0;
     dustRate *= smoothstep(18.0, 90.0, dist) * (1.0 - smoothstep(9500.0, 14000.0, dist));
   }
-  float dust = dist * mix(3.0e-4, 9.6e-4, smoothstep(480.0, 2820.0, dist)) * dustRate;
+  float dust = dist * mix(3.0e-4, 9.6e-4, smoothstep(480.0, 2820.0, dist)) * dustRate * uDust;
   float mu = max(dot(dir, uSunDir), 0.0);
-  vec3 dustLight = vec3(0.48, 0.358, 0.238) * (1.0 + 1.27*pow(mu, 13.0));
+  vec3 dustLight = (fogColor(dir)*0.69 + vec3(0.245, 0.160, 0.083) * (1.0 + uDaylight*0.80)) * (1.0 + 1.00*pow(mu, 13.0));
   float total = haze + dust;
   vec3 scatter = mix(fogColor(dir), dustLight, dust/max(total, 1e-4));
   float transmittance = exp(-total);
@@ -148,7 +163,9 @@ vec3 triN(sampler2D t, vec3 p, vec3 n, vec3 w, float k){
 }
 vec3 ambient(vec3 N, float ao, vec3 bounceAlb){
   vec3 sky = mix(vec3(0.245,0.224,0.185), vec3(0.214,0.204,0.184), clamp(N.y,0.0,1.0)) * 0.67;
-  vec3 gnd = bounceAlb * SUN_COL * 0.11;
+  sky = mix(sky, vec3(0.30, 0.38, 0.48), max(uDaylight, 0.0));
+  sky = mix(sky, vec3(0.097, 0.106, 0.136), max(-uDaylight, 0.0));
+  vec3 gnd = bounceAlb * (uSunColor + max(-uDaylight, 0.0)*0.30) * 0.11;
   return (sky*(0.5+0.5*N.y) + gnd*(1.0 - 0.5*N.y)) * ao + gnd*(1.0-ao)*0.5;
 }
 `;
@@ -273,13 +290,13 @@ void main(){
   float ao = mix(lm.g, max(lm.g, 0.7), vRelief) * heightAO(vW, Ng);
   ao *= (1.0 - vRelief*slope*(0.11 + 0.19*fracture)) * (1.0 - upland*gully*0.26);
   float litFace = smoothstep(-0.19, 0.14, dot(Ng, uSunDir));
-  vec3 direct = SUN_COL * ndl * sh * mix(1.0, litFace, sandstone*0.82);
+  vec3 direct = uSunColor * ndl * sh * mix(1.0, litFace, sandstone*0.82);
   vec3 fill = ambient(N, ao, vec3(0.67, 0.525, 0.34));
   vec3 col = alb * (direct + fill * mix(1.0, 0.72, sandstone));
   // faint glitter of sand grains facing the sun
   vec3 V = normalize(cameraPosition - vW);
   float spec = pow(max(dot(reflect(-uSunDir, N), V), 0.0), 24.0) * (1.0 - rockAmt) * sh * 0.10;
-  col += SUN_COL * spec;
+  col += uSunColor * spec;
   outColor = vec4(applyFog(col, vW), 1.0);
 }`;
 
@@ -382,14 +399,16 @@ void main(){
   N = normalize(mix(N, triN(uConN, vW/1.9, Ng, w, 0.84), nearK*0.48*(1.0-sandAmt)));
   float ndl = max(dot(N, uSunDir), 0.0) * smoothstep(-0.02, 0.06, dot(Ng, uSunDir));
   float sh = citadelShadow(vW, Ng) * craftShadow(vW);
-  vec3 amb = A * vec3(0.48, 0.448, 0.383) * 0.50 + B * SUN_COL * 0.47;
+  vec3 fill = mix(vec3(0.48, 0.448, 0.383), vec3(0.62, 0.71, 0.82), max(uDaylight, 0.0));
+  fill = mix(fill, vec3(0.19, 0.22, 0.29), max(-uDaylight, 0.0));
+  vec3 amb = A * fill * 0.50 + B * uSunColor * 0.47;
   // a little directionality for the sky term so relief reads in shade
   amb *= 0.82 + 0.18*dot(N, normalize(Ng + vec3(0.0, 0.6, 0.0)));
   float wornEdge = smoothstep(0.48, 0.80, base2.r)*0.10 + 0.05;
   vec3 eye = normalize(cameraPosition - vW);
   float sheen = pow(max(dot(normalize(uSunDir + eye), N), 0.0), 28.0)
     * wornEdge * sh * smoothstep(0.0, 0.17, dot(Ng,uSunDir)) * (1.0 - sandAmt*0.8);
-  vec3 col = alb * (SUN_COL * ndl * sh + amb) + SUN_COL * sheen * mix(0.14, 0.42, step(7.5,type));
+  vec3 col = alb * (uSunColor * ndl * sh + amb) + uSunColor * sheen * mix(0.14, 0.42, step(7.5,type));
   outColor = vec4(applyFog(col, vW), 1.0);
 }`;
 
@@ -408,11 +427,11 @@ void main(){
     float cl = fbmS(vec2(p.x*0.55 + p.y*0.2, p.y*2.6) + uTime*0.002);
     cl = smoothstep(0.52, 0.86, cl) * smoothstep(0.02, 0.22, d.y) * 0.20;
     float mu = max(dot(d, uSunDir), 0.0);
-    c = mix(c, vec3(0.32, 0.293, 0.243)*(0.9 + 1.6*pow(mu, 18.0)), cl);
+    c = mix(c, vec3(0.32, 0.293, 0.243)*(0.9 + 1.6*pow(mu, 18.0)), cl*(1.0 + min(uDaylight, 0.0)*0.85));
     // sun disc with limb darkening
     float ang = acos(clamp(dot(d, uSunDir), -1.0, 1.0));
     float disc = smoothstep(0.0125, 0.0095, ang);
-    c += uDisc * SUN_COL * 60.0 * disc * (0.6 + 0.4*sqrt(max(1.0 - ang*ang/0.000156, 0.0)));
+    c += uDisc * uSunColor * 60.0 * disc * (0.6 + 0.4*sqrt(max(1.0 - ang*ang/0.000156, 0.0)));
   }
   outColor = vec4(c, 1.0);
 }`;
@@ -438,7 +457,10 @@ export async function buildWorld(renderer, quality, progress) {
   await Promise.all(names.map(async ([n, s, extension = 'jpg']) => { T[n] = await loadTex(loader, n, !!s, an, extension); progress('materials', ++done / names.length); }));
 
   await progress('terrain', 0);
-  const land = await loadTerrain(SUN_DIR);
+  const initialSun = TIME_OF_DAY.sunset;
+  const sunDirection = new THREE.Vector3().fromArray(initialSun.direction).normalize();
+  const sunColor = new THREE.Vector3().fromArray(initialSun.color);
+  const land = await loadTerrain(sunDirection);
   const tgeo = land.geometry(quality.terrainN);
   await progress('citadel', 0);
   const cit = await loadCitadel(renderer, land);
@@ -453,8 +475,12 @@ export async function buildWorld(renderer, quality, progress) {
     return rt;
   };
   const shFar = mkShadowRT(quality.shadowRes), shNear = mkShadowRT(quality.shadowRes);
+  const atmosphere = {
+    uSunDir: { value: sunDirection }, uSunColor: { value: sunColor },
+    uDaylight: { value: initialSun.daylight }, uDust: { value: 1 }, uTime: { value: 0 },
+  };
   const shared = {
-    uSunDir: { value: SUN_DIR }, uTime: { value: 0 },
+    ...atmosphere,
     uShFar: { value: shFar.depthTexture }, uShFarM: { value: new THREE.Matrix4() },
     uShNear: { value: shNear.depthTexture }, uShNearM: { value: new THREE.Matrix4() },
     uShRes: { value: new THREE.Vector2(quality.shadowRes, quality.shadowRes) },
@@ -485,7 +511,7 @@ export async function buildWorld(renderer, quality, progress) {
   // sky
   const skyMat = new THREE.ShaderMaterial({
     glslVersion: THREE.GLSL3, depthWrite: false, depthTest: false, side: THREE.BackSide,
-    uniforms: { uSunDir: shared.uSunDir, uTime: shared.uTime, uDisc: { value: 1 } },
+    uniforms: { ...atmosphere, uDisc: { value: 1 } },
     vertexShader: `out vec3 vDir; void main(){ vDir = position; vec4 p = projectionMatrix * vec4(mat3(viewMatrix)*position, 1.0); gl_Position = p.xyww; }`,
     fragmentShader: SKY_FRAG,
   });
@@ -504,10 +530,10 @@ export async function buildWorld(renderer, quality, progress) {
 
   // distant traffic: heavy carriers on slow circuits, there to give the eye a yardstick
   const shipMat = new THREE.ShaderMaterial({
-    glslVersion: THREE.GLSL3, uniforms: { uSunDir: shared.uSunDir, uTime: shared.uTime },
+    glslVersion: THREE.GLSL3, uniforms: atmosphere,
     vertexShader: `out vec3 vW; out vec3 vN; void main(){ vec4 w = modelMatrix*instanceMatrix*vec4(position,1.0); vW = w.xyz; vN = normalize(mat3(modelMatrix*instanceMatrix)*normal); gl_Position = projectionMatrix*viewMatrix*w; }`,
     fragmentShader: `precision highp float; in vec3 vW; in vec3 vN; out vec4 o; ${ATMO}
-      void main(){ vec3 N = normalize(vN); vec3 c = vec3(0.075, 0.068, 0.06)*(SUN_COL*max(dot(N, uSunDir), 0.0) + vec3(0.45, 0.5, 0.58)*(0.6 + 0.4*N.y)); o = vec4(applyFog(c, vW), 1.0); }`,
+      void main(){ vec3 N = normalize(vN); vec3 c = vec3(0.075, 0.068, 0.06)*(uSunColor*max(dot(N, uSunDir), 0.0) + vec3(0.45, 0.5, 0.58)*(0.6 + 0.4*N.y)); o = vec4(applyFog(c, vW), 1.0); }`,
   });
   const shipGeo = new THREE.SphereGeometry(1, 10, 6); shipGeo.scale(11, 7, 46);
   const SHIPS = [[1900, 620, 0.011, 0.0], [2600, 880, -0.008, 2.1], [3400, 1150, 0.006, 4.0], [1500, 420, -0.014, 5.2], [4600, 1500, 0.005, 1.0]];
@@ -536,21 +562,24 @@ export async function buildWorld(renderer, quality, progress) {
     shCam.left = -half; shCam.right = half; shCam.top = half; shCam.bottom = -half; shCam.near = 10; shCam.far = 9000;
     shCam.updateProjectionMatrix();
     // snap the centre to the texel grid so the near map does not crawl
-    shCam.position.copy(SUN_DIR).multiplyScalar(4500).add(centre);
+    shCam.position.copy(sunDirection).multiplyScalar(4500).add(centre);
     shCam.up.set(0, 1, 0); shCam.lookAt(centre); shCam.updateMatrixWorld(true);
     right.setFromMatrixColumn(shCam.matrixWorld, 0); upv.setFromMatrixColumn(shCam.matrixWorld, 1);
     const texel = (half * 2) / rt.width;
     const dx = centre.dot(right), dy = centre.dot(upv);
     tmp.copy(centre).addScaledVector(right, Math.round(dx / texel) * texel - dx).addScaledVector(upv, Math.round(dy / texel) * texel - dy);
-    shCam.position.copy(SUN_DIR).multiplyScalar(4500).add(tmp); shCam.lookAt(tmp); shCam.updateMatrixWorld(true);
+    shCam.position.copy(sunDirection).multiplyScalar(4500).add(tmp); shCam.lookAt(tmp); shCam.updateMatrixWorld(true);
     const prev = renderer.getRenderTarget();
     renderer.setRenderTarget(rt); renderer.clear(); renderer.render(shScene, shCam); renderer.setRenderTarget(prev);
     mat.multiplyMatrices(bias, shCam.projectionMatrix).multiply(shCam.matrixWorldInverse);
   }
-  renderShadow(shFar, new THREE.Vector3(0, 150, 540), 4300, shared.uShFarM.value);
+  const shadowCentre = new THREE.Vector3(0, 150, 540);
+  const updateFarShadow = () => renderShadow(shFar, shadowCentre, 4300, shared.uShFarM.value);
+  updateFarShadow();
   const nearC = new THREE.Vector3(1e9, 0, 0);
   const NEAR_HALF = quality.nearShadowHalf;
   function updateNearShadow(focus) {
+    if (sunDirection.y <= 0) return;
     if (focus.distanceTo(nearC) < NEAR_HALF * 0.22) return;
     nearC.copy(focus);
     renderShadow(shNear, nearC, NEAR_HALF, shared.uShNearM.value);
@@ -563,10 +592,11 @@ export async function buildWorld(renderer, quality, progress) {
   };
   // fraction of direct sun reaching a point (terrain bake + citadel march), for lighting the aircraft
   const sunAt = (p) => {
+    if (sunDirection.y <= 0) return 0;
     let s = 1;
     let t = 6;
     for (let i = 0; i < 26; i++) {
-      const x = p.x + SUN_DIR.x * t, z = p.z + SUN_DIR.z * t, y = p.y + SUN_DIR.y * t;
+      const x = p.x + sunDirection.x * t, z = p.z + sunDirection.z * t, y = p.y + sunDirection.y * t;
       const h = groundHeight(x, z);
       const pen = (y - h) / (t * 0.05);
       if (pen < s) s = pen;
@@ -576,7 +606,16 @@ export async function buildWorld(renderer, quality, progress) {
     return Math.max(0, Math.min(1, s));
   };
 
-  return { scene, shared, groundHeight, sunAt, updateNearShadow, updateTraffic, skyMat, sky, triCount: cit.triCount, solids: cit.solids, ATMO };
+  function setTimeOfDay(preset) {
+    sunDirection.fromArray(preset.direction).normalize();
+    sunColor.fromArray(preset.color);
+    shared.uDaylight.value = preset.daylight;
+    land.setSun(sunDirection);
+    nearC.set(1e9, 0, 0);
+    if (sunDirection.y > 0) updateFarShadow();
+  }
+
+  return { scene, shared, sunDirection, sunColor, setTimeOfDay, groundHeight, sunAt, updateNearShadow, updateTraffic, skyMat, sky, triCount: cit.triCount, solids: cit.solids, ATMO };
 }
 
 export { ATMO };

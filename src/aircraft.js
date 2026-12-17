@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import { Kit, M, v3, boxUV } from './kit.js';
 import { MeshBVH } from 'three-mesh-bvh';
 import { buildAtlas, buildGlassDirt, Mfd, DIALS } from './instruments.js';
-import { SUN_DIR } from './world.js';
 import { SURFACE_SAMPLING } from './surface-sampling.js';
 
 // Cabin coordinates: floor at y = 0, pilot eye at (0, 1.09, 0.115), nose toward -z. Metres.
@@ -223,11 +222,11 @@ function finishCabinMaterial(material, exposedMetal, dustRetention) {
   };
 }
 
-function glassMaterial(envCube, dirt) {
+function glassMaterial(envCube, dirt, sunDirection) {
   return new THREE.ShaderMaterial({
     glslVersion: THREE.GLSL3, transparent: true, depthWrite: false, side: THREE.DoubleSide,
     blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
-    uniforms: { uEnv: { value: envCube }, uDirt: { value: dirt }, uSunDir: { value: SUN_DIR }, uSunVis: { value: 1 }, uInside: { value: 1 }, uGlow: { value: 0.33 }, uBinnacle: { value: new THREE.Vector2(INSTRUMENT.y, INSTRUMENT.z + 0.08 * INSTRUMENT.scale) } },
+    uniforms: { uEnv: { value: envCube }, uDirt: { value: dirt }, uSunDir: { value: sunDirection }, uSunVis: { value: 1 }, uInside: { value: 1 }, uGlow: { value: 0.33 }, uBinnacle: { value: new THREE.Vector2(INSTRUMENT.y, INSTRUMENT.z + 0.08 * INSTRUMENT.scale) } },
     vertexShader: `out vec3 vW; out vec3 vN; out vec2 vUv; out vec3 vL; out vec3 vEye; out vec3 vLocalNormal;
       void main(){
         vec4 w = modelMatrix*vec4(position,1.0);
@@ -280,7 +279,7 @@ function glassMaterial(envCube, dirt) {
   });
 }
 
-export function buildAircraft(renderer, envCube, quality) {
+export function buildAircraft(renderer, envCube, quality, sunDirection) {
   const aniso = Math.min(renderer.capabilities.getMaxAnisotropy(), 8);
   const materialLoads = new THREE.LoadingManager();
   const ready = new Promise((resolve) => { materialLoads.onLoad = resolve; });
@@ -329,7 +328,7 @@ export function buildAircraft(renderer, envCube, quality) {
   for (const k of ['lampR', 'lampA', 'lampG', 'lampOff', 'exhaust']) mats[k].userData.uvScale = 1;
   // interior parts take less sky light than the open hull
   const dirt = buildGlassDirt();
-  const glassMat = glassMaterial(envCube, dirt);
+  const glassMat = glassMaterial(envCube, dirt, sunDirection);
   const dialGlass = new THREE.MeshPhysicalMaterial({ color: 0x000000, transparent: true, opacity: 0.16, roughness: 0.04, metalness: 0, envMapIntensity: 1.2, depthWrite: false });
 
   const root = new THREE.Group();
