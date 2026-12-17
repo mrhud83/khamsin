@@ -78,7 +78,10 @@ vec3 applyFog(vec3 col, vec3 wp){
       + windDust(cameraPosition + ray*0.86)) / 3.0;
     dustRate *= smoothstep(18.0, 90.0, dist) * (1.0 - smoothstep(9500.0, 14000.0, dist));
   }
-  float dust = dist * mix(3.0e-4, 9.6e-4, smoothstep(480.0, 2820.0, dist)) * dustRate * uDust;
+  // Near-ground dust can hang in the basin while the high escarpments sit in clearer air.
+  float aboveBasin = smoothstep(240.0, 1060.0, wp.y) * smoothstep(2600.0, 6600.0, dist);
+  float dust = dist * mix(3.0e-4, 9.6e-4, smoothstep(480.0, 2820.0, dist))
+    * dustRate * uDust * (1.0 - 0.61*aboveBasin);
   float mu = max(dot(dir, uSunDir), 0.0);
   vec3 dustLight = (fogColor(dir)*0.69 + vec3(0.245, 0.160, 0.083) * (1.0 + uDaylight*0.80)) * (1.0 + 1.00*pow(mu, 13.0));
   float total = haze + dust;
@@ -87,7 +90,8 @@ vec3 applyFog(vec3 col, vec3 wp){
   vec3 hazed = col*transmittance + scatter*(1.0 - transmittance);
   #ifdef TERRACE_FOG
   if (uDust > 0.0 && dist > 28.0 && mu > 0.70 && uSunDir.y > 0.0) {
-    vec2 bank = terraceDust(dir, min(dist, 2700.0))*uDust;
+    float scatterAngle = smoothstep(0.70, 0.94, mu);
+    vec2 bank = terraceDust(dir, min(dist, 2700.0))*uDust*scatterAngle*smoothstep(28.0, 110.0, dist);
     float transmission = exp(-bank.x);
     vec3 unlitDust = dustLight*0.45;
     vec3 sunlitDust = uSunColor*(0.21 + 0.44*pow(mu, 20.0));
@@ -171,10 +175,11 @@ vec2 terraceDust(vec3 direction, float distanceToSurface) {
     if (enclosure <= 0.0) continue;
     float surface = hmAt(p.xz);
     float above = p.y - surface;
-    if (above < 0.0 || above > 215.0) continue;
+    if (above < -2.0 || above > 215.0) continue;
     vec2 wind = vec2(p.x + 0.31*p.z - uTime*13.0, p.z - 0.23*p.x + uTime*3.0);
     float sheet = vnoise(wind/vec2(225.0, 63.0) + vec2(p.y/130.0, p.y/170.0));
     float belt = exp(-abs(above - (20.0 + sheet*21.0))/49.0);
+    belt *= smoothstep(-2.0, 10.0, above) * (1.0 - smoothstep(130.0, 215.0, above));
     float amount = enclosure * belt * smoothstep(0.35, 0.76, sheet) * stepSize * 0.00122;
     vec3 sc = (uShFarM * vec4(p, 1.0)).xyz;
     float sun = smoothstep(sc.z - 0.0019, sc.z + 0.0014, texture(uShFar, sc.xy).r);
