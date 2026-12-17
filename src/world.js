@@ -416,7 +416,10 @@ void main(){
   float stoneRifts = 1.0 - smoothstep(0.026, 0.122, abs(vnoise(broken / vec2(8.7, 2.89)) - 0.48));
   float cavities = smoothstep(0.44, 0.84, vnoise(broken / vec2(2.6, 1.9)));
   float spall = stoneRifts*smoothstep(0.34, 0.68, skin);
-  float blockRelief = -0.31*joint - 0.24*spall + 0.22*(skin - 0.40) - 0.13*cavities;
+  vec2 seamDistance = min(cf, 1.0-cf);
+  vec2 seamRelief = 1.0 - smoothstep(vec2(0.004), vec2(0.046, 0.058), seamDistance);
+  float groove = max(seamRelief.x*(0.19 + isRoof*0.62), seamRelief.y);
+  float blockRelief = -0.19*groove - 0.24*spall + 0.22*(skin - 0.40) - 0.13*cavities;
   vec3 shaped = stoneNormal(vW, Ng, blockRelief*quarryStone*jn);
   alb *= 1.0 - quarryStone*(cavities*0.18 + spall*0.22 + max(0.0, 0.48 - skin)*0.15)*jn;
   alb *= 0.97 + 0.065*stone*lodFar;
