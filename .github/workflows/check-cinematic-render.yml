@@ -1,0 +1,118 @@
+name: Check cinematic flight renders
+on:
+  push:
+    branches: [codex/terrace-finish]
+    paths: ['.github/workflows/check-cinematic-render.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: |
+          npm install --no-save --package-lock=false playwright
+          npx playwright install --with-deps chromium
+      - name: Check terrace depth, mountain relief and exterior focal lengths
+        run: |
+          npm run preview -- --host 127.0.0.1 --port 5173 > /tmp/khamsin-vite.log 2>&1 &
+          mkdir -p /tmp/khamsin-captures
+          curl -fsS --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:5173/ > /dev/null
+          node <<'NODE'
+          const { chromium } = require('playwright');
+          const fs = require('node:fs');
+          (async () => {
+            const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+            const errors = [];
+            try {
+              const page = await browser.newPage({ viewport: { width: 864, height: 486 }, hasTouch: true });
+              page.on('pageerror', (e) => errors.push(e.message));
+              page.on('console', (m) => { if (m.type() === 'error' && !m.location().url.endsWith('/favicon.ico')) errors.push(m.text()); });
+              page.on('response', (r) => { if (r.status() >= 400 && !r.url().endsWith('/favicon.ico')) errors.push(r.status() + ' ' + r.url()); });
+              await page.addInitScript(() => { window.__hold = true; });
+              await page.goto('http://127.0.0.1:5173/#debug');
+              await page.waitForFunction(() => window.__ready, null, { timeout: 150000 });
+              await page.locator('#scene-toggle').click();
+              if (await page.locator('#scene-lens').isVisible()) errors.push('Exterior lens visible in cockpit');
+              await page.selectOption('#scene-camera','high');
+              if (!await page.locator('#scene-lens').isVisible()) errors.push('Lens missing in an exterior camera');
+              const capture = async (name, shot) => {
+                const data = await page.evaluate((params) => {
+                  const url = window.__shot(params);
+                  const small = document.createElement('canvas');
+                  small.width = 48; small.height = 27;
+                  const ctx = small.getContext('2d');
+                  ctx.drawImage(document.querySelector('canvas'),0,0,48,27);
+                  const pixels = [...ctx.getImageData(0,0,48,27).data].filter((_, i) => i % 4 !== 3);
+                  return { url, pixels, spread: new Set(pixels).size };
+                }, shot);
+                if (data.spread < 45) errors.push(name + ' was nearly blank');
+                fs.writeFileSync('/tmp/khamsin-captures/' + name + '.jpg', Buffer.from(data.url.split(',')[1], 'base64'));
+                return data.pixels;
+              };
+              const diff = (a, b) => a.reduce((n,p,i) => n + Math.abs(p-b[i]),0)/a.length;
+              const mountain = {view:'high', pos:[-210,590,2520], yaw:-0.15, lookYaw:0.65, lookPitch:0.31, dist:27, frames:1};
+              await page.selectOption('#scene-lens','16');
+              const wide = await capture('wide-16',mountain);
+              await page.selectOption('#scene-lens','85');
+              const long = await capture('long-85',mountain);
+              if (diff(wide,long) < 12) errors.push('16 and 85 mm produced the same framing');
+              await page.selectOption('#scene-camera','cockpit');
+              if (await page.locator('#scene-lens').isVisible()) errors.push('Lens stayed visible in cockpit');
+              const initial = {view:'cockpit', pos:[-238,168,1065], yaw:-0.205, frames:1};
+              const cockpit = await capture('opening',initial);
+              await page.locator('#scene-lens').evaluate((el) => el.value = '16');
+              const cockpit16 = await capture('cockpit-lens-check',initial);
+              if (diff(cockpit,cockpit16) > 4) errors.push('Exterior lens affected the cockpit');
+              await page.selectOption('#scene-camera','high');
+              await page.selectOption('#scene-lens','24');
+              await capture('stone-and-dust',{view:'high', pos:[-190,228,660], yaw:-0.34, lookYaw:0.82, lookPitch:0.44, dist:19, frames:1});
+              await page.locator('#scene-reset').click();
+              if (await page.inputValue('#scene-lens') !== 'auto') errors.push('Reset did not restore auto focal length');
+              if (errors.length) throw Error(errors.join('\n'));
+            } finally {
+              await browser.close();
+            }
+          })().catch(error => { fs.writeFileSync('/tmp/khamsin-captures/error.txt', error.stack); console.error(error); process.exitCode = 1; });
+          NODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cinematic-frames
+          path: /tmp/khamsin-captures
+          retention-days: 1
+
+  frame-review:
+    needs: render
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: cinematic-frames
+          path: /tmp/captures
+      - uses: actions/checkout@v4
+      - name: Make captured frames briefly available for visual review
+        run: |
+          git switch --orphan codex/khamsin-terrace-finish
+          mkdir captures
+          cp /tmp/captures/* captures/
+          git add captures/
+          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -m "Temporary Chromium render review"
+          git push origin HEAD:refs/heads/codex/khamsin-terrace-finish
+          sleep 360
+          git push origin --delete codex/khamsin-terrace-finish
