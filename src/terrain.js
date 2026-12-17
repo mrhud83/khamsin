@@ -11,19 +11,44 @@ export async function loadTerrain(sunDir) {
   const px = g.getImageData(0, 0, R, R).data;
   const H = new Float32Array(R * R), k = (meta.hmax - meta.hmin) / 65535;
   for (let i = 0; i < R * R; i++) H[i] = meta.hmin + (px[i * 4] * 256 + px[i * 4 + 1]) * k;
+  // Wadi Rum, Jordan. Mapzen Terrain Tiles (SRTM-derived elevation), via
+  // https://registry.opendata.aws/terrain-tiles/. SRTM data courtesy of the
+  // U.S. Geological Survey. Cropped to the 28 km basin.
+  const reference = await createImageBitmap(await (await fetch('data/wadi-rum.png')).blob(),
+    { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
+  const D = reference.width;
+  cv.width = cv.height = D;
+  g.drawImage(reference, 0, 0);
+  reference.close(); bmp.close();
+  const samples = g.getImageData(0, 0, D, D).data;
+  const dem = new Float32Array(D * D);
+  for (let i = 0; i < dem.length; i++) dem[i] = (samples[i * 4] * 256 + samples[i * 4 + 1]) / 16;
+  cv.width = cv.height = 1;
+  const interpolate = (data, res, x, z) => {
+    const fx = Math.min(res - 1.001, Math.max(0, (x / (2 * half) + 0.5) * res - 0.5));
+    const fz = Math.min(res - 1.001, Math.max(0, (z / (2 * half) + 0.5) * res - 0.5));
+    const i = fx | 0, j = fz | 0, u = fx - i, v = fz - j, at = j * res + i;
+    return (data[at] * (1-u) + data[at+1] * u) * (1-v)
+      + (data[at+res] * (1-u) + data[at+res+1] * u) * v;
+  };
   const edge = (x, z) => { const e = Math.max(Math.abs(x), Math.abs(z)) / half; if (e < 0.8) return 1; const t = Math.min(1, (e - 0.8) / 0.2); return 1 - t * t * (3 - 2 * t) * 0.92; };
   const baseHeight = (x, z) => {
-    let fx = (x + half) / cell - 0.5, fz = (z + half) / cell - 0.5;
-    fx = Math.min(R - 1.001, Math.max(0, fx)); fz = Math.min(R - 1.001, Math.max(0, fz));
-    const x0 = fx | 0, z0 = fz | 0, tx = fx - x0, tz = fz - z0, o = z0 * R + x0;
-    return ((H[o] * (1 - tx) + H[o + 1] * tx) * (1 - tz) + (H[o + R] * (1 - tx) + H[o + R + 1] * tx) * tz) * edge(x, z);
+    const h = interpolate(H, R, x, z);
+    if (Math.abs(x) < 3000 && Math.abs(z) < 3000) return h;
+    const radius = Math.hypot(x, z);
+    if (radius < 3600) return h;
+    const mix = THREE.MathUtils.smoothstep(radius, 3600, 7900) * 0.94
+      * (1 - THREE.MathUtils.smoothstep(z / radius, 0.24, 0.77));
+    const field = Math.max(0, interpolate(dem, D, x, z) - 815) * 1.40;
+    return (h * (1 - mix) + field * mix) * edge(x, z);
   };
+  const maxHeight = Math.max(meta.hmax, dem.reduce((max, h) => Math.max(max, (h-815)*1.4), 0));
   // Re-light the eroded heightfield for the current sun. The old bake's
   // high sun cannot cast the long ridge shadows visible at this angle.
   const lightRes = Math.min(R, 1024);
   const lightCell = (2 * half) / lightRes;
   const baseSamples = new Float32Array(lightRes * lightRes);
-  const currentLight = new Uint8Array(lightRes * lightRes * 2);
+  const currentLight = new Uint8Array(lightRes * lightRes * 4);
   const curvatureRadii = [55, 155];
   for (let j = 0; j < lightRes; j++) {
     const z = (j + 0.5) * lightCell - half;
@@ -40,10 +65,15 @@ export async function loadTerrain(sunDir) {
           concavity += (surround * 0.25 - h) / radius;
         }
       }
-      currentLight[k * 2 + 1] = Math.round(Math.max(0, Math.min(255, 128 + concavity * 310)));
+      const dx = (baseHeight(x - 30, z) - baseHeight(x + 30, z)) / 60;
+      const dz = (baseHeight(x, z - 30) - baseHeight(x, z + 30)) / 60;
+      const normalLength = Math.hypot(dx, dz, 1);
+      currentLight[k * 4 + 2] = Math.round((dx / normalLength * 0.5 + 0.5) * 255);
+      currentLight[k * 4 + 3] = Math.round((dz / normalLength * 0.5 + 0.5) * 255);
+      currentLight[k * 4 + 1] = Math.round(Math.max(0, Math.min(255, 128 + concavity * 310)));
     }
   }
-  const reliefTex = new THREE.DataTexture(currentLight, lightRes, lightRes, THREE.RGFormat);
+  const reliefTex = new THREE.DataTexture(currentLight, lightRes, lightRes, THREE.RGBAFormat);
   reliefTex.minFilter = THREE.LinearMipmapLinearFilter;
   reliefTex.magFilter = THREE.LinearFilter;
   reliefTex.generateMipmaps = true;
@@ -68,7 +98,7 @@ export async function loadTerrain(sunDir) {
             for (const step of rays) {
               const clearance = h + step.y - baseHeight(x + step.x, z + step.z);
               sun = Math.min(sun, 0.5 + clearance / step.penumbra);
-              if (sun <= 0 || h + step.y > meta.hmax + step.penumbra) break;
+              if (sun <= 0 || h + step.y > maxHeight + step.penumbra) break;
             }
             shadow[k] = Math.round(Math.max(0, sun) * 255);
           }
@@ -76,7 +106,7 @@ export async function loadTerrain(sunDir) {
       }
       shadowCache.set(key, shadow);
     }
-    for (let i = 0; i < shadow.length; i++) currentLight[i * 2] = shadow[i];
+    for (let i = 0; i < shadow.length; i++) currentLight[i * 4] = shadow[i];
     reliefTex.needsUpdate = true;
   }
   setSun(sunDir);

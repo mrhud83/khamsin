@@ -57,6 +57,9 @@ float windDust(vec3 p){
   float skirt = (0.20 + 0.75*strands) * exp(-abs(p.y - 21.0 - 25.0*bank)/55.0);
   return suspended + skirt;
 }
+#ifdef TERRACE_FOG
+vec2 terraceDust(vec3 direction, float distanceToSurface);
+#endif
 vec3 applyFog(vec3 col, vec3 wp){
   vec3 ray = wp - cameraPosition;
   float dist = max(length(ray), 1e-3);
@@ -82,6 +85,16 @@ vec3 applyFog(vec3 col, vec3 wp){
   vec3 scatter = mix(fogColor(dir), dustLight, dust/max(total, 1e-4));
   float transmittance = exp(-total);
   vec3 hazed = col*transmittance + scatter*(1.0 - transmittance);
+  #ifdef TERRACE_FOG
+  if (uDust > 0.0 && dist > 28.0 && mu > 0.70 && uSunDir.y > 0.0) {
+    vec2 bank = terraceDust(dir, min(dist, 2700.0))*uDust;
+    float transmission = exp(-bank.x);
+    vec3 unlitDust = dustLight*0.45;
+    vec3 sunlitDust = uSunColor*(0.21 + 0.44*pow(mu, 20.0));
+    vec3 layered = mix(unlitDust, sunlitDust, bank.y / max(bank.x, 0.001));
+    hazed = hazed*transmission + layered*(1.0 - transmission);
+  }
+  #endif
   return mix(hazed, skyBase(dir), smoothstep(12000.0, 47000.0, dist));
 }
 `;
@@ -146,6 +159,31 @@ float heightAO(vec3 P, vec3 N){
 }
 `;
 
+// Integrate the airborne grit at the actual terrace elevations. A single far
+// shadow lookup per sample keeps the shafts attached to the stone silhouette.
+const TERRACE_FOG = /* glsl */`
+vec2 terraceDust(vec3 direction, float distanceToSurface) {
+  vec2 density = vec2(0.0);
+  float stepSize = distanceToSurface / 7.0;
+  for (int i = 0; i < 7; i++) {
+    vec3 p = cameraPosition + direction*(float(i) + 0.5)*stepSize;
+    float enclosure = 1.0 - smoothstep(840.0, 1630.0, length((p.xz + vec2(0.0, 75.0))*vec2(1.0, 0.89)));
+    if (enclosure <= 0.0) continue;
+    float surface = hmAt(p.xz);
+    float above = p.y - surface;
+    if (above < 0.0 || above > 215.0) continue;
+    vec2 wind = vec2(p.x + 0.31*p.z - uTime*13.0, p.z - 0.23*p.x + uTime*3.0);
+    float sheet = vnoise(wind/vec2(225.0, 63.0) + vec2(p.y/130.0, p.y/170.0));
+    float belt = exp(-abs(above - (20.0 + sheet*21.0))/49.0);
+    float amount = enclosure * belt * smoothstep(0.35, 0.76, sheet) * stepSize * 0.00122;
+    vec3 sc = (uShFarM * vec4(p, 1.0)).xyz;
+    float sun = smoothstep(sc.z - 0.0019, sc.z + 0.0014, texture(uShFar, sc.xy).r);
+    density += vec2(amount, amount*sun);
+  }
+  return density;
+}
+`;
+
 const TRI = /* glsl */`
 ${SURFACE_SAMPLING}
 vec3 triW(vec3 n){ vec3 w = pow(abs(n), vec3(5.0)); return w/(w.x+w.y+w.z); }
@@ -196,7 +234,8 @@ precision highp float;
 in vec3 vW; in vec3 vGroundN; in float vRelief; out vec4 outColor;
 uniform sampler2D uTN; uniform sampler2D uLM, uRelief, uSandC, uSandN, uRippleN, uRockC, uRockN, uRock2C, uCliffC, uCliffN;
 uniform float uTerrainHalf;
-${ATMO}${SHADOW}${TRI}
+#define TERRACE_FOG
+${ATMO}${SHADOW}${TERRACE_FOG}${TRI}
 void main(){
   vec2 tuv = vW.xz/(uTerrainHalf*2.0) + 0.5;
   vec4 tn = texture(uTN, tuv);
@@ -206,9 +245,13 @@ void main(){
   vec3 Ng = normalize(vec3(nxz.x, sqrt(max(1.0 - dot(nxz, nxz), 0.02)), nxz.y));
   float dist = length(vW - cameraPosition);
   vec4 lm = texture(uLM, tuv);
-  vec2 relief = texture(uRelief, tuv).rg;
+  vec4 relief = texture(uRelief, tuv);
+  vec2 revised = relief.ba*2.0 - 1.0;
+  float outerLand = smoothstep(3400.0, 6750.0, length(vW.xz));
+  vec3 realSlope = normalize(vec3(revised.x, sqrt(max(1.0 - dot(revised, revised), 0.015)), revised.y));
+  Ng = normalize(mix(Ng, realSlope, outerLand));
   if (max(abs(tuv.x - 0.5), abs(tuv.y - 0.5)) > 0.5) {
-    lm = vec4(1.0); tn.b = 1.0; relief = vec2(1.0, 0.5);
+    lm = vec4(1.0); tn.b = 1.0; relief = vec4(1.0, 0.5, 0.5, 0.5); Ng = vec3(0.0,1.0,0.0);
   }
   Ng = normalize(mix(Ng, normalize(vGroundN), vRelief));
   float slope = 1.0 - Ng.y;
@@ -284,7 +327,9 @@ void main(){
   float beddingEdge = (vnoise(vec2(strata - 0.09, bow*1.4)) - vnoise(vec2(strata + 0.09, bow*1.4)));
   vec3 bedNormal = vec3(0.0, 1.0, 0.0) - Ng*Ng.y;
   nRock = normalize(nRock + bedNormal*beddingEdge*vRelief*0.71);
-  nRock = normalize(mix(nRock, Ng, upland * 0.64));
+  float brokenBeds = (0.16 + 0.29*crest) * outerLand * upland;
+  nRock = normalize(mix(nRock, Ng, upland * 0.60) + bedNormal*beddingEdge*brokenBeds);
+  alb *= 1.0 - outerLand*upland*(0.10 + 0.13*gully)*(0.40 + 0.60*striation);
   vec3 N = normalize(mix(nSand, nRock, rockAmt));
   float ndl = max(dot(N, uSunDir), 0.0);
   float sh = mix(relief.r, 1.0, vRelief) * citadelShadow(vW, Ng) * craftShadow(vW);
@@ -304,9 +349,19 @@ void main(){
 const CITADEL_FRAG = /* glsl */`
 precision highp float;
 in vec3 vW; in vec3 vV; flat in vec2 vInfo; in vec3 vA; in vec3 vB; out vec4 outColor;
-uniform sampler2D uConC, uConN, uConM, uSandC;
+uniform sampler2D uConC, uConN, uConM, uSandC, uStoneC, uStoneN;
 uniform float uAScale;
-${ATMO}${SHADOW}${TRI}
+#define TERRACE_FOG
+${ATMO}${SHADOW}${TERRACE_FOG}${TRI}
+// Convert relief in meters to a geometric slope using the screen derivatives
+// of the world surface. It reacts to diffuse fill and both sun directions.
+vec3 stoneNormal(vec3 position, vec3 n, float relief) {
+  vec3 dx = dFdx(position), dy = dFdy(position);
+  vec3 across = cross(dy, n), up = cross(n, dx);
+  float det = dot(dx, across);
+  vec3 slope = sign(det) * (dFdx(relief)*across + dFdy(relief)*up);
+  return normalize(max(abs(det), 1e-6)*n - slope);
+}
 float lineAA(float x, float w){ float fw = max(fwidth(x)*1.2, 0.0005); float d = min(x, 1.0 - x); return 1.0 - smoothstep(w, w + fw, d); }
 void main(){
   // true face normal from the surface itself
@@ -321,6 +376,7 @@ void main(){
   vec3 face = vW / 7.3;
   vec3 base = triC(uConC, face, w);
   vec3 base2 = triC(uConC, face.zxy * vec3(0.91, 1.17, 1.05) + 0.43, w.zxy);
+  vec3 weatheredStone = triC(uStoneC, vW/24.0 + 0.79, w);
   vec3 macro = triC(uConM, vW/97.0, w);
   vec3 macro2 = triC(uConM, vW/431.0 + 0.3, w);
   float m1 = dot(macro, vec3(0.33)), m2 = dot(macro2, vec3(0.33));
@@ -328,6 +384,7 @@ void main(){
   vec3 alb = mix(base, base2, 0.38) * (0.69 + 0.88*m1) * (0.76 + 0.49*m2);
   alb *= mix(vec3(1.18, 1.10, 0.94), vec3(1.03, 0.96, 0.84), isTown) * (0.88 + 0.23*rnd);
   alb *= mix(1.0, 0.91, isFin);
+  alb = mix(alb, weatheredStone*vec3(0.89, 0.81, 0.70), 0.43 - isTown*0.13 - isFin*0.22);
   // baked light: sky (with its interreflections) and sunlight bounced off sand and stone
   vec3 A = vA * uAScale, B = vB * vB;
   float open = clamp(dot(A, vec3(0.3, 0.5, 0.2)), 0.0, 1.0);
@@ -351,7 +408,17 @@ void main(){
   float joint = max(lineAA(cf.x, 0.009)*(0.16 + isTown*0.56), lineAA(cf.y, 0.013)) * lodFar;
   joint *= mix(0.32, 0.76, isRoof) * (1.0 - 0.78*isFin) * (0.32 + 0.68*wear);
   float stone = hash21(cid + rnd*31.0);
-  float jn = 1.0 - smoothstep(290.0, 1100.0, dist);
+  float jn = 1.0 - smoothstep(420.0, 1550.0, dist);
+  float quarryStone = (1.0 - isFin*0.86) * (1.0 - smoothstep(4.0, 4.5, type) + isPave);
+  vec2 surf = mix(vec2(u, y), vW.xz, isRoof);
+  vec2 broken = (surf + 0.95*vec2(vnoise(surf/7.4),vnoise(surf/9.8 + 23.7)));
+  float skin = vnoise(broken / vec2(5.7, 3.1));
+  float stoneRifts = 1.0 - smoothstep(0.026, 0.122, abs(vnoise(broken / vec2(8.7, 2.89)) - 0.48));
+  float cavities = smoothstep(0.44, 0.84, vnoise(broken / vec2(2.6, 1.9)));
+  float spall = stoneRifts*smoothstep(0.34, 0.68, skin);
+  float blockRelief = -0.31*joint - 0.24*spall + 0.22*(skin - 0.40) - 0.13*cavities;
+  vec3 shaped = stoneNormal(vW, Ng, blockRelief*quarryStone*jn);
+  alb *= 1.0 - quarryStone*(cavities*0.18 + spall*0.22 + max(0.0, 0.48 - skin)*0.15)*jn;
   alb *= 0.97 + 0.065*stone*lodFar;
   alb *= 1.0 - 0.34*joint*jn;
   // Chalky surface loss spreads in irregular patches across the large slabs.
@@ -374,7 +441,7 @@ void main(){
   float hg = min(hmAt(vW.xz + outw*5.0), hmAt(vW.xz + outw*10.0));
   float above = y - hg;
   float foot = (1.0 - smoothstep(0.5, 4.0 + 7.0*sn2, above)) * smoothstep(-2.5, 0.0, above) * (1.0 - isRoof);
-  float sandAmt = clamp(drift*isRoof*0.85 + foot*0.8, 0.0, 1.0);
+  float sandAmt = clamp(drift*isRoof*0.65 + foot*0.72, 0.0, 1.0);
   alb = mix(alb, sandC, sandAmt);
   alb *= 1.0 - 0.22*(1.0 - smoothstep(0.0, 14.0, above + 6.0*sn2)) * smoothstep(-2.5, 0.0, above) * (1.0 - isRoof) * (1.0 - foot);
   if (type > 3.5 && type < 4.5) { // landing deck
@@ -396,7 +463,9 @@ void main(){
   if (type > 7.5) alb = vec3(0.15, 0.095, 0.055) * (0.54 + 0.79*m1);
   float chiselled = vnoise(vec2(u*1.34, y*0.96) + vec2(base2.r*0.35, m1));
   alb *= 1.0 - (0.13 + 0.10*joint)*jn*smoothstep(0.46, 0.82, chiselled);
-  vec3 N = triN(uConN, face, Ng, w, 1.26*(1.0 - sandAmt*0.7));
+  vec3 N = triN(uConN, face, shaped, w, 1.38*(1.0 - sandAmt*0.82));
+  vec3 fractureNormal = triN(uStoneN, vW/24.0 + 0.79, shaped, w, 0.96);
+  N = normalize(mix(N, fractureNormal, quarryStone*(1.0-sandAmt)*0.40));
   N = normalize(mix(N, triN(uConN, vW/1.9, Ng, w, 0.84), nearK*0.48*(1.0-sandAmt)));
   float ndl = max(dot(N, uSunDir), 0.0) * smoothstep(-0.02, 0.06, dot(Ng, uSunDir));
   float sh = citadelShadow(vW, Ng) * craftShadow(vW);
@@ -404,7 +473,11 @@ void main(){
   fill = mix(fill, vec3(0.19, 0.22, 0.29), max(-uDaylight, 0.0));
   vec3 amb = A * fill * 0.50 + B * uSunColor * 0.47;
   // a little directionality for the sky term so relief reads in shade
-  amb *= 0.82 + 0.18*dot(N, normalize(Ng + vec3(0.0, 0.6, 0.0)));
+  vec3 skyDirection = normalize(Ng*0.34 + vec3(-0.46, 0.82, 0.18));
+  float brokenShade = 1.0 - quarryStone*(joint*0.45 + spall*0.16 + cavities*0.22)*jn*(1.0 - sandAmt*0.7);
+  float skyFacing = max(0.05, dot(N, skyDirection));
+  amb *= (0.56 + skyFacing*0.54)*brokenShade;
+  amb += vec3(0.13, 0.084, 0.043)*open*(0.33 + 0.67*skyFacing)*(1.0 - abs(uDaylight)*0.68);
   float wornEdge = smoothstep(0.48, 0.80, base2.r)*0.10 + 0.05;
   vec3 eye = normalize(cameraPosition - vW);
   float sheen = pow(max(dot(normalize(uSunDir + eye), N), 0.0), 28.0)
@@ -505,7 +578,7 @@ export async function buildWorld(renderer, quality, progress) {
 
   const citadelMat = new THREE.ShaderMaterial({
     glslVersion: THREE.GLSL3, vertexShader: CIT_VERT, fragmentShader: CITADEL_FRAG, side: THREE.DoubleSide,
-    uniforms: { ...shared, uConC: { value: T.Concrete012_c }, uConN: { value: T.Concrete012_n }, uConM: { value: T.Concrete036_c }, uSandC: { value: T.Ground054_c }, uAScale: { value: cit.aScale } },
+    uniforms: { ...shared, uConC: { value: T.Concrete012_c }, uConN: { value: T.Concrete012_n }, uConM: { value: T.Concrete036_c }, uSandC: { value: T.Ground054_c }, uStoneC: { value: T.canyon_sandstone_c }, uStoneN: { value: T.canyon_sandstone_n }, uAScale: { value: cit.aScale } },
   });
   for (const cg of cit.chunks) scene.add(new THREE.Mesh(cg, citadelMat));
 

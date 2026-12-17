@@ -39,7 +39,7 @@ addEventListener('resize', () => { needsResize = true; });
 const keys = {};
 const inp = { pitch: 0, roll: 0, yaw: 0, lift: 0, boost: 0 };
 const look = { yaw: 2.5, pitch: 0.16, tyaw: 2.5, tpitch: 0.16 };
-const cameraSelect = $('scene-camera');
+const cameraSelect = $('scene-camera'), lensSelect = $('scene-lens');
 const cameraViews = [...cameraSelect.options].map((option) => option.value);
 const exteriorShots = {
   chase: { yaw: 0, pitch: 0.12, distance: 1, fov: 52 },
@@ -73,6 +73,7 @@ function resetLook() {
 function setView(next) {
   view = next;
   cameraSelect.value = next;
+  $('scene-lens-field').hidden = next === 'cockpit';
   resetLook();
 }
 function toggleView() {
@@ -243,6 +244,7 @@ function bindSceneControls(refreshReflections) {
     timeSelect.value = 'sunset';
     dust.value = 100;
     exposure.value = 0;
+    lensSelect.value = 'auto';
     chaseDist = 26;
     updateTime();
     updateLevels();
@@ -297,6 +299,11 @@ function placeCameras(dt) {
     tmpV2.copy(flight.pos); tmpV2.y += 1.2; camC.up.set(0, 1, 0); camC.lookAt(tmpV2);
     const portraitFov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(shot.fov / 2)) / camC.aspect));
     camC.fov = Math.max(shot.fov + Math.min(10, sp * 0.08), Math.min(88, portraitFov));
+    if (lensSelect.value !== 'auto') {
+      // Super 35 active gate. Portrait uses the full gate height, then crops its sides.
+      const gateHeight = 24.9 / Math.max(1, camC.aspect);
+      camC.fov = THREE.MathUtils.radToDeg(2 * Math.atan(gateHeight / (2 * Number(lensSelect.value))));
+    }
   }
   camC.near = view === 'cockpit' ? 0.035 : 2; camC.far = view === 'cockpit' ? 80 : 160000;
   camC.updateProjectionMatrix(); camC.updateMatrixWorld(true);
