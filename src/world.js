@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { loadTerrain } from './terrain.js';
+import { SURFACE_SAMPLING } from './surface-sampling.js';
 import { loadCitadel, HM_HALF, HM_CX, HM_CZ } from './citadel.js';
 
-export const SUN_DIR = new THREE.Vector3(-0.963, 0.106, 0.248).normalize();
-export const SUN_COLOR = new THREE.Vector3(1.0, 0.66, 0.32).multiplyScalar(3.78);
+export const SUN_DIR = new THREE.Vector3(-0.967, 0.067, 0.246).normalize();
+export const SUN_COLOR = new THREE.Vector3(1.0, 0.60, 0.27).multiplyScalar(4.05);
 
 const ATMO = /* glsl */`
 uniform vec3 uSunDir;
@@ -16,9 +17,9 @@ float vnoise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
 vec3 skyBase(vec3 d){
   float mu = max(dot(d, uSunDir), 0.0);
   float h = max(d.y, 0.0);
-  vec3 zen = vec3(0.142, 0.209, 0.306);
-  vec3 mid = vec3(0.51, 0.46, 0.41);
-  vec3 hor = vec3(1.33, 0.85, 0.45);
+  vec3 zen = vec3(0.102, 0.153, 0.246);
+  vec3 mid = vec3(0.42, 0.35, 0.32);
+  vec3 hor = vec3(1.26, 0.69, 0.34);
   float t = pow(1.0 - h, 2.4);
   vec3 c = mix(zen, mid, smoothstep(0.0, 0.75, t));
   c = mix(c, hor, pow(t, 2.8));
@@ -29,12 +30,14 @@ vec3 fogColor(vec3 d){ return skyBase(normalize(vec3(d.x, max(d.y, 0.0)*0.12, d.
 float windDust(vec3 p){
   // Broad sheets of grit drift along the basin. Wind stretches the density
   // field and carries the finer streaks across it at a different speed.
-  vec2 drift = p.xz - uTime*vec2(18.0, -6.0);
+  vec2 drift = p.xz - uTime*vec2(18.0, -6.0) + p.y*vec2(0.55, -0.24);
   vec2 q = vec2(dot(drift, vec2(0.95, -0.31)), dot(drift, vec2(0.31, 0.95)));
   float bank = vnoise(q / vec2(860.0, 195.0) + vec2(0.0, p.y/190.0));
   float strands = vnoise(q / vec2(325.0, 57.0) + vec2(p.y/106.0 - uTime*0.022, 13.7));
-  float cover = smoothstep(0.31, 0.74, 0.76*bank + 0.24*strands);
-  return (0.11 + 1.7*cover) * exp(-max(0.0, p.y - 38.0) / 212.0);
+  float cover = smoothstep(0.26, 0.72, 0.70*bank + 0.30*strands);
+  float suspended = (0.17 + 1.52*cover) * exp(-max(0.0, p.y - 54.0)/262.0);
+  float skirt = (0.20 + 0.75*strands) * exp(-abs(p.y - 21.0 - 25.0*bank)/55.0);
+  return suspended + skirt;
 }
 vec3 applyFog(vec3 col, vec3 wp){
   vec3 ray = wp - cameraPosition;
@@ -54,9 +57,9 @@ vec3 applyFog(vec3 col, vec3 wp){
       + windDust(cameraPosition + ray*0.86)) / 3.0;
     dustRate *= smoothstep(18.0, 90.0, dist) * (1.0 - smoothstep(9500.0, 14000.0, dist));
   }
-  float dust = dist * mix(2.4e-4, 7.8e-4, smoothstep(440.0, 2600.0, dist)) * dustRate;
+  float dust = dist * mix(3.0e-4, 9.6e-4, smoothstep(480.0, 2820.0, dist)) * dustRate;
   float mu = max(dot(dir, uSunDir), 0.0);
-  vec3 dustLight = vec3(1.29, 0.92, 0.57) * (1.0 + 0.72*pow(mu, 7.0));
+  vec3 dustLight = vec3(1.20, 0.77, 0.44) * (1.0 + 1.23*pow(mu, 9.0));
   float total = haze + dust;
   vec3 scatter = mix(fogColor(dir), dustLight, dust/max(total, 1e-4));
   float transmittance = exp(-total);
@@ -125,10 +128,17 @@ float heightAO(vec3 P, vec3 N){
 `;
 
 const TRI = /* glsl */`
+${SURFACE_SAMPLING}
 vec3 triW(vec3 n){ vec3 w = pow(abs(n), vec3(5.0)); return w/(w.x+w.y+w.z); }
-vec3 triC(sampler2D t, vec3 p, vec3 w){ return texture(t,p.zy).rgb*w.x + texture(t,p.xz).rgb*w.y + texture(t,p.xy).rgb*w.z; }
+vec3 triC(sampler2D t, vec3 p, vec3 w){
+  return sampleSurface(t,p.zy).rgb*w.x + sampleSurface(t,p.xz).rgb*w.y + sampleSurface(t,p.xy).rgb*w.z;
+}
 vec3 triN(sampler2D t, vec3 p, vec3 n, vec3 w, float k){
-  vec3 tx = texture(t,p.zy).xyz*2.0-1.0, ty = texture(t,p.xz).xyz*2.0-1.0, tz = texture(t,p.xy).xyz*2.0-1.0;
+  // Keep the warp on the normal maps as well. One fetch per axis is sufficient
+  // for the fine microrelief, which is already mixed at several physical scales.
+  vec3 tx = texture(t,surfaceWarp(p.zy)).xyz*2.0-1.0;
+  vec3 ty = texture(t,surfaceWarp(p.xz)).xyz*2.0-1.0;
+  vec3 tz = texture(t,surfaceWarp(p.xy)).xyz*2.0-1.0;
   tx.xy *= k; ty.xy *= k; tz.xy *= k;
   tx = vec3(tx.xy + n.zy, abs(tx.z)*n.x); ty = vec3(ty.xy + n.xz, abs(ty.z)*n.y); tz = vec3(tz.xy + n.xy, abs(tz.z)*n.z);
   return normalize(tx.zyx*w.x + ty.xzy*w.y + tz.xyz*w.z);
@@ -183,7 +193,7 @@ void main(){
   float nearK = 1.0 - smoothstep(250.0, 1400.0, dist);
   vec3 rA = triC(uRockC, vW/41.0, w), rB = triC(uRockC, vW/397.0 + 0.37, w), rD = triC(uRock2C, vW/9.0, w);
   float rl = dot(mix(rA, rD*1.25, nearK*0.5), vec3(0.34)) * (0.45 + 1.5*dot(rB, vec3(0.34)));
-  float band = texture(uRockC, vec2(vW.y/260.0 + 0.02*sin(vW.x/900.0), (vW.x + vW.z)/5200.0)).g;
+  float band = sampleSurface(uRockC, vec2(vW.y/260.0 + 0.02*sin(vW.x/900.0), (vW.x + vW.z)/5200.0)).g;
   // Inclined bedding and broad unwrapped changes across entire mountain faces.
   float strike = (vW.y + dot(vW.xz, vec2(0.11, -0.068))) / 57.0;
   float layers = vnoise(vec2(strike, dot(vW.xz, vec2(0.0016, 0.0011))));
@@ -210,7 +220,7 @@ void main(){
     rock = mix(rock, exposed, sandstone*0.88);
   }
   // sand: scanned, at three scales
-  vec3 sA = texture(uSandC, vW.xz/7.0).rgb, sB = texture(uSandC, vW.xz/83.0 + 0.21).rgb, sC = texture(uSandC, vW.xz/1100.0 + 0.6).rgb;
+  vec3 sA = sampleSurface(uSandC, vW.xz/7.0).rgb, sB = sampleSurface(uSandC, vW.xz/83.0 + 0.21).rgb, sC = sampleSurface(uSandC, vW.xz/1100.0 + 0.6).rgb;
   vec3 sand = mix(sB, sA, nearK*0.6) * (0.62 + 0.9*dot(sC, vec3(0.34))) * vec3(1.15, 1.06, 0.91);
   float rockAmt = smoothstep(0.04, 0.25, slope + (rl - 0.3)*0.35 + (outcrop - 0.5)*0.18);
   rockAmt *= smoothstep(8.0, 60.0, vW.y + 40.0*(rl-0.3));
@@ -234,9 +244,9 @@ void main(){
     }
     nRock = normalize(mix(nRock, cliffNormal, sandstone*0.82));
   }
-  vec3 ts = texture(uSandN, vW.xz/7.0).xyz*2.0-1.0;
-  vec3 tr = texture(uRippleN, vW.xz/31.0).xyz*2.0-1.0;
-  vec3 tr2 = texture(uRippleN, vW.xz/190.0 + 0.4).xyz*2.0-1.0;
+  vec3 ts = texture(uSandN, surfaceWarp(vW.xz/7.0)).xyz*2.0-1.0;
+  vec3 tr = texture(uRippleN, surfaceWarp(vW.xz/31.0)).xyz*2.0-1.0;
+  vec3 tr2 = texture(uRippleN, surfaceWarp(vW.xz/190.0 + 0.4)).xyz*2.0-1.0;
   vec3 nSand = normalize(Ng + vec3(ts.x, 0.0, -ts.y)*0.5*nearK + vec3(tr.x, 0.0, -tr.y)*0.16*(1.0 - smoothstep(600.0, 3000.0, dist)) + vec3(tr2.x, 0.0, -tr2.y)*0.30);
   float beddingEdge = (vnoise(vec2(strata - 0.09, bow*1.4)) - vnoise(vec2(strata + 0.09, bow*1.4)));
   vec3 bedNormal = vec3(0.0, 1.0, 0.0) - Ng*Ng.y;
@@ -292,11 +302,20 @@ void main(){
   float u = dot(vW, T), y = vW.y;
   float lodFar = 1.0 - smoothstep(700.0, 2200.0, dist);
   // megalithic coursing on walls, paving on roofs
-  float ch = isTown > 0.5 ? 1.6 : 3.6; float cw = isTown > 0.5 ? 3.1 : 8.0 + 9.0*hash11(floor(y/3.6) + 3.0);
-  vec2 st = mix(vec2(u/cw + hash11(floor(y/ch))*7.0, y/ch), vW.xz/mix(vec2(6.5), vec2(3.2, 3.2), isPave), isRoof);
+  float ch = mix(3.6, 1.6, isTown);
+  float course = y/ch;
+  float row = floor(course);
+  float cw = mix(8.0 + 9.0*hash11(row + 3.0), 2.6 + 1.9*hash11(row + 8.0), isTown);
+  // Authentic joints continue across a course; the block widths, stains and
+  // worn edges vary independently along that course and from one district to the next.
+  float wear = vnoise(vec2(u/13.0, y/17.0) + vec2(31.6, 0.0));
+  float along = u/cw + hash11(row)*7.0 + 0.46*vnoise(vec2(u/16.0, row*0.17));
+  vec2 pavers = vW.xz/mix(vec2(7.3, 5.7), vec2(3.8, 2.9), isPave);
+  pavers.x += 0.52*hash11(floor(pavers.y) + 2.4);
+  vec2 st = mix(vec2(along, course), pavers, isRoof);
   vec2 cid = floor(st), cf = fract(st);
   float joint = max(lineAA(cf.x, 0.009)*(0.16 + isTown*0.56), lineAA(cf.y, 0.013)) * lodFar;
-  joint *= mix(0.32, 1.0, isRoof) * (1.0 - 0.78*isFin);
+  joint *= mix(0.32, 0.76, isRoof) * (1.0 - 0.78*isFin) * (0.32 + 0.68*wear);
   float stone = hash21(cid + rnd*31.0);
   float jn = 1.0 - smoothstep(290.0, 1100.0, dist);
   alb *= 0.97 + 0.065*stone*lodFar;
@@ -306,14 +325,14 @@ void main(){
   float patina = smoothstep(0.43, 0.68, mineral + (base2.r - 0.5)*0.19);
   alb = mix(alb, alb*0.42 + vec3(0.30, 0.285, 0.247), patina*(0.52 - isTown*0.23)*(1.0 - isFin*0.62));
   // grime: dark runs down the walls, heaviest where the sky is hidden
-  float sn = texture(uConM, vec2(u/19.0, y/310.0 + rnd)).r;
-  float sn2 = texture(uConM, vec2(u/3.7, y/120.0)).g;
-  float sn3 = texture(uConM, vec2(u/61.0, y/900.0 + 0.4)).b;
+  float sn = sampleSurface(uConM, vec2(u/19.0, y/310.0 + rnd)).r;
+  float sn2 = sampleSurface(uConM, vec2(u/3.7, y/120.0)).g;
+  float sn3 = sampleSurface(uConM, vec2(u/61.0, y/900.0 + 0.4)).b;
   float streak = smoothstep(0.40, 0.72, sn*0.7 + sn2*0.4) * (0.35 + 0.65*(1.0 - smoothstep(0.2, 0.75, open))) * (1.0 - isRoof);
   alb *= mix(vec3(1.0), vec3(0.68, 0.65, 0.61), streak*0.72);
   alb *= mix(1.0, 0.80, smoothstep(0.45, 0.75, sn3) * (1.0 - isRoof));
   // wind-blown sand: drifts on roofs, banked against the foot of walls, settled in sheltered corners
-  vec3 sandC = texture(uSandC, vW.xz/6.0).rgb * vec3(1.15, 1.06, 0.91) * 0.95;
+  vec3 sandC = sampleSurface(uSandC, vW.xz/6.0).rgb * vec3(1.15, 1.06, 0.91) * 0.95;
   vec2 wind = vec2(dot(vW.xz, vec2(0.91, 0.42)), dot(vW.xz, vec2(-0.42, 0.91)));
   float sandBank = vnoise(wind/vec2(73.0, 22.0) + m1*0.6);
   float drift = smoothstep(0.39, 0.72, sandBank*0.67 + m1*0.28 + 0.27*(1.0 - smoothstep(0.35, 0.8, open)));
@@ -331,10 +350,10 @@ void main(){
       ring = max(ring, smoothstep(1.4, 0.7, abs(r - 62.0)) + smoothstep(1.0, 0.5, abs(r - 18.0)) + step(r, 62.0)*smoothstep(0.9, 0.4, min(abs(c.x), abs(c.y)))*step(18.0, r)); }
     alb = mix(alb*0.60, vec3(0.80, 0.74, 0.60), clamp(ring, 0.0, 1.0)*0.5*(0.4 + 0.6*sn2)*isRoof);
     // scorch and oil where craft set down
-    alb *= 1.0 - 0.35*smoothstep(0.5, 0.8, texture(uConM, vW.xz/53.0).r)*isRoof;
+    alb *= 1.0 - 0.35*smoothstep(0.5, 0.8, sampleSurface(uConM, vW.xz/53.0).r)*isRoof;
   }
   if (type > 4.5 && type < 5.5) { // heavy cloth, sun-bleached
-    float weave = texture(uConM, vec2(u/0.9, y/0.9)).r;
+    float weave = sampleSurface(uConM, vec2(u/0.9, y/0.9)).r;
     alb = vec3(0.30, 0.085, 0.055) * (0.6 + 0.8*weave) * (0.8 + 0.4*sn);
     alb = mix(alb, sandC*0.7, 0.25*sn2);
   }
@@ -347,7 +366,7 @@ void main(){
   N = normalize(mix(N, triN(uConN, vW/1.9, Ng, w, 0.84), nearK*0.48*(1.0-sandAmt)));
   float ndl = max(dot(N, uSunDir), 0.0) * smoothstep(-0.02, 0.06, dot(Ng, uSunDir));
   float sh = citadelShadow(vW, Ng) * craftShadow(vW);
-  vec3 amb = A * vec3(0.60, 0.66, 0.77) * 0.69 + B * SUN_COL * 0.68;
+  vec3 amb = A * vec3(0.56, 0.64, 0.77) * 0.56 + B * SUN_COL * 0.60;
   // a little directionality for the sky term so relief reads in shade
   amb *= 0.82 + 0.18*dot(N, normalize(Ng + vec3(0.0, 0.6, 0.0)));
   float wornEdge = smoothstep(0.48, 0.80, base2.r)*0.10 + 0.05;

@@ -3,6 +3,7 @@ import { Kit, M, v3, boxUV } from './kit.js';
 import { MeshBVH } from 'three-mesh-bvh';
 import { buildAtlas, buildGlassDirt, Mfd, DIALS } from './instruments.js';
 import { SUN_DIR } from './world.js';
+import { SURFACE_SAMPLING } from './surface-sampling.js';
 
 // Cabin coordinates: floor at y = 0, pilot eye at (0, 1.09, 0.115), nose toward -z. Metres.
 const BODY_OFFSET = v3(0, -1.0, -3.0);
@@ -43,10 +44,10 @@ function hullSkin(baseTex, aniso, ready) {
   const S = 2048, c = document.createElement('canvas'); c.width = c.height = S;
   const g = c.getContext('2d');
   const tex = new THREE.CanvasTexture(c);
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = aniso;
+  tex.wrapT = THREE.RepeatWrapping; tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = aniso;
   const paint = () => {
     const img = baseTex.image;
-    for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) g.drawImage(img, i * S / 2, j * S / 2, S / 2, S / 2);
+    g.drawImage(img, 0, 0, S, S);
     g.globalCompositeOperation = 'multiply'; g.fillStyle = '#958c7b'; g.fillRect(0, 0, S, S);
     g.globalCompositeOperation = 'source-over';
     let s = 99; const rnd = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
@@ -125,6 +126,52 @@ function bakeContactShade(built) {
   bg.dispose();
 }
 
+// The hull's panel layout is painted once from nose to tail. Wrap it around
+// the body with the sole UV seam on the underside.
+function mapHullSkin(geometry) {
+  geometry.computeBoundingBox();
+  const { min, max } = geometry.boundingBox;
+  const position = geometry.attributes.position;
+  const uv = geometry.attributes.uv;
+  const circumference = new Float32Array(3);
+  for (let start = 0; start < position.count; start += 3) {
+    for (let i = 0; i < 3; i++) {
+      const v = start + i;
+      circumference[i] = Math.atan2(position.getX(v), position.getY(v) - 0.75) / (2 * Math.PI) + 0.5;
+    }
+    const seam = Math.max(...circumference) - Math.min(...circumference) > 0.5;
+    for (let i = 0; i < 3; i++) {
+      const v = start + i;
+      const axial = (position.getZ(v) - min.z) / (max.z - min.z);
+      uv.setXY(v, axial, circumference[i] + (seam && circumference[i] < 0.5 ? 1 : 0));
+    }
+  }
+  uv.needsUpdate = true;
+}
+
+function finishScannedMaterial(material, authoredColor = false) {
+  const channels = [
+    ['map_fragment', 'map', !authoredColor],
+    ['normal_fragment_maps', 'normalMap', true],
+    ['roughnessmap_fragment', 'roughnessMap', true],
+  ].filter(([, name, enabled]) => enabled && material[name]);
+  if (channels.length === 0) return;
+  const previous = material.onBeforeCompile;
+  const cacheKey = material.customProgramCacheKey();
+  material.customProgramCacheKey = () => cacheKey + '|scans:' + channels.map(([, name]) => name).join(',');
+  material.onBeforeCompile = function (shader, renderer) {
+    previous.call(this, shader, renderer);
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\n' + SURFACE_SAMPLING);
+    for (const [chunk, name] of channels) {
+      const lookup = new RegExp('texture(?:2D)?(?=\\s*\\(\\s*' + name + '\\s*,)', 'g');
+      const source = THREE.ShaderChunk[chunk];
+      const finish = source.replace(lookup, 'sampleSurface');
+      if (finish === source) throw new Error('Missing material lookup for ' + name);
+      shader.fragmentShader = shader.fragmentShader.replace('#include <' + chunk + '>', finish);
+    }
+  };
+}
+
 // Keep the scan's microstructure and vary wear at the scale of the actual assembly.
 function finishCabinMaterial(material, exposedMetal, dustRetention) {
   material.onBeforeCompile = (shader) => {
@@ -190,6 +237,7 @@ function glassMaterial(envCube, dirt) {
         vUv = uv; gl_Position = projectionMatrix*viewMatrix*w;
       }`,
     fragmentShader: `precision highp float; in vec3 vW; in vec3 vN; in vec2 vUv; in vec3 vL; in vec3 vEye; in vec3 vLocalNormal; out vec4 o;
+      ${SURFACE_SAMPLING}
       uniform samplerCube uEnv; uniform sampler2D uDirt; uniform vec3 uSunDir; uniform vec2 uBinnacle; uniform float uSunVis, uInside, uGlow;
       void main(){
         vec3 V = normalize(cameraPosition - vW); vec3 N = normalize(vN); if (dot(N, V) < 0.0) N = -N;
@@ -214,7 +262,7 @@ function glassMaterial(envCube, dirt) {
         // Stable projection in the aircraft frame avoids sliding dirt on turns.
         vec3 ax = abs(localN);
         vec2 duv = ax.x > ax.y && ax.x > ax.z ? vL.zy : (ax.y > ax.z ? vL.xz : vL.xy);
-        vec3 d1 = texture(uDirt, duv*0.85).rgb, d2 = texture(uDirt, duv*2.7 + 0.31).rgb;
+        vec3 d1 = sampleSurface(uDirt, duv*0.85).rgb, d2 = sampleSurface(uDirt, duv*2.7 + 0.31).rgb;
         float edge = min(min(vUv.x, 1.0 - vUv.x), min(vUv.y, 1.0 - vUv.y));
         float seal = 1.0 - smoothstep(0.005, 0.092, edge + d1.r*0.045);
         float film = d1.r*0.17 + d2.r*0.065 + 0.52*seal;
@@ -242,9 +290,11 @@ export function buildAircraft(renderer, envCube, quality) {
   const atlas = buildAtlas();
   const mfd = new Mfd();
   const skin = hullSkin(paintSet.map, aniso, ready);
+  const hullNormal = paintSet.normalMap.clone();
+  hullNormal.repeat.set(13, 5);
 
   const mats = {
-    hull: std({ map: skin, normalMap: paintSet.normalMap, roughnessMap: null }, { color: 0xe6dfd2, rough: 0.66, metal: 0.3, uv: 2.4, env: 0.5, ns: 0.8 }),
+    hull: std({ map: skin, normalMap: hullNormal, roughnessMap: null }, { color: 0xe6dfd2, rough: 0.66, metal: 0.3, uv: 2.4, env: 0.5, ns: 0.8 }),
     hullDark: std(dark, { color: 0x8c8478, rough: 0.8, metal: 0.7, uv: 0.7, env: 0.9 }),
     frame: std({ normalMap: dark.normalMap, roughnessMap: dark.roughnessMap }, {
       color: 0x282720, rough: 0.91, metal: 0.23, uv: 0.32, env: 0.44, ns: 0.15,
@@ -791,11 +841,19 @@ export function buildAircraft(renderer, envCube, quality) {
   }
 
   const built = kit.build(mats, body);
+  mapHullSkin(built.hull.geometry);
   bakeContactShade(built);
   for (const [name, wear, dust] of [
     ['frame', 0.31, 0.23], ['panel', 0.20, 0.29], ['steel', 0.15, 0.22], ['trim', 0.12, 0.13],
     ['black', 0.0, 0.12], ['floor', 0.025, 0.32], ['mat', 0.0, 0.18], ['leatherB', 0.0, 0.10],
   ]) if (built[name]) finishCabinMaterial(built[name].material, wear, dust);
+  for (const [name, material] of Object.entries(mats)) {
+    if (name === 'atlas') continue;
+    finishScannedMaterial(material, name === 'hull');
+    if (built[name] && built[name].material !== material) {
+      finishScannedMaterial(built[name].material, name === 'hull');
+    }
+  }
 
   // glass panes as one mesh
   {
@@ -874,7 +932,10 @@ export function buildAircraft(renderer, envCube, quality) {
     map: wingTex, normalMap: wingNormal, normalScale: new THREE.Vector2(0.25, 0.34),
     roughness: 0.58, metalness: 0.48, envMapIntensity: 0.66, side: THREE.DoubleSide,
   });
-  const ghostMat = wingMat.clone(); ghostMat.transparent = true; ghostMat.opacity = 0.13; ghostMat.depthWrite = false; ghostMat.side = THREE.DoubleSide;
+  const ghostMat = wingMat.clone();
+  finishScannedMaterial(wingMat, true);
+  finishScannedMaterial(ghostMat, true);
+  ghostMat.transparent = true; ghostMat.opacity = 0.13; ghostMat.depthWrite = false; ghostMat.side = THREE.DoubleSide;
   const wings = [];
   const NG = Math.min(3, quality.wingGhosts);
   [[1, 2.0, 0], [-1, 2.0, 0], [1, 2.9, 1], [-1, 2.9, 1], [1, 3.8, 2], [-1, 3.8, 2]].forEach(([s, z, rear]) => {
