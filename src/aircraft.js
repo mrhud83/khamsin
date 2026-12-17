@@ -172,10 +172,11 @@ function finishScannedMaterial(material, authoredColor = false) {
 }
 
 // Keep the scan's microstructure and vary wear at the scale of the actual assembly.
-function finishCabinMaterial(material, exposedMetal, dustRetention) {
+function finishCabinMaterial(material, exposedMetal, dustRetention, localPart = false) {
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uExposedMetal = { value: exposedMetal };
     shader.uniforms.uDustRetention = { value: dustRetention };
+    shader.uniforms.uLocalPart = { value: Number(localPart) };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vCabinPosition;\nvarying vec3 vCabinNormal;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCabinPosition = position;\nvCabinNormal = normal;');
@@ -183,7 +184,7 @@ function finishCabinMaterial(material, exposedMetal, dustRetention) {
       .replace('#include <common>', `#include <common>
         varying vec3 vCabinPosition;
         varying vec3 vCabinNormal;
-        uniform float uExposedMetal, uDustRetention;
+        uniform float uExposedMetal, uDustRetention, uLocalPart;
 
         float cabinHash(vec3 p) {
           p = fract(p*0.1031 + 0.13);
@@ -198,23 +199,53 @@ function finishCabinMaterial(material, exposedMetal, dustRetention) {
           vec4 s = mix(a,b,f.z);
           return mix(mix(s.x,s.y,f.x),mix(s.z,s.w,f.x),f.y);
         }
+
+        // Irregular, tapered cuts set into the metal, in the part's own coordinates.
+        vec2 cuts(vec2 p, float scale, float seed) {
+          vec2 cell = floor(p * scale);
+          float key = cabinHash(vec3(cell, seed));
+          vec2 shift = vec2(cabinHash(vec3(cell, seed + 4.0)), cabinHash(vec3(cell, seed - 7.0))) - 0.5;
+          vec2 q = fract(p * scale) - 0.5 - shift*0.34;
+          float a = (key - 0.5)*1.34;
+          q = mat2(cos(a), -sin(a), sin(a), cos(a))*q;
+          float end = mix(0.11, 0.30, key);
+          float taper = 1.0 - smoothstep(end*0.37, end, abs(q.x));
+          float shape = q.y + 0.09*q.x*q.x;
+          float width = mix(0.008, 0.024, key) * taper;
+          float aa = clamp(fwidth(shape), 0.003, 0.085);
+          float gate = smoothstep(0.29, 0.74, key) * taper;
+          float score = (1.0 - smoothstep(width, width + aa, abs(shape))) * gate;
+          float lip = (1.0 - smoothstep(width, width + aa, abs(shape - width - 0.012))) * gate;
+          return vec2(score, lip);
+        }
       `)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         vec3 p = vCabinPosition;
+        vec3 n = normalize(vCabinNormal);
         float broadWear = cabinNoise(p*7.0);
-        float scars = cabinNoise(p*vec3(105.0, 87.0, 31.0));
-        float up = smoothstep(0.15, 0.85, normalize(vCabinNormal).y);
-        float seam = 1.0 - smoothstep(0.47, 0.83, vColor.r);
-        float sill = up * smoothstep(0.35, 0.91, abs(p.x));
-        float well = up * (1.0 - smoothstep(0.05, 0.11, p.y)) * smoothstep(0.22, 0.55, abs(p.x));
-        float dust = uDustRetention * (max(sill, well)*0.76 + seam*0.16) * (0.35 + 0.55*broadWear);
-        // Rub marks follow the grab surfaces and bolt shoulders.
-        float contact = max(1.0 - smoothstep(0.04, 0.19, abs(p.y - 0.72)), 0.19*up);
-        float exposed = uExposedMetal * contact * smoothstep(0.73, 0.94, scars*0.76 + broadWear*0.24);
-        diffuseColor.rgb *= 0.90 + 0.20*broadWear;
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.145, 0.105, 0.066), dust);
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.21, 0.184, 0.15), exposed);
-        roughnessFactor = clamp(mix(mix(roughnessFactor, 0.93, dust), 0.26, exposed), 0.21, 1.0);
+        float specks = cabinNoise(p*vec3(105.0, 87.0, 53.0));
+        float edge = smoothstep(18.0, 100.0, length(fwidth(n))/max(0.001, length(fwidth(p))));
+        float up = smoothstep(0.15, 0.85, n.y);
+        float seam = 0.0;
+        #if defined(USE_COLOR) || defined(USE_COLOR_ALPHA)
+          seam = 1.0 - smoothstep(0.47, 0.83, vColor.r);
+        #endif
+        float sill = up * smoothstep(0.31, 0.68, abs(p.x));
+        float well = up * (1.0 - smoothstep(0.07, 0.17, p.y));
+        float dust = uDustRetention * (max(sill, well)*0.76 + seam*0.27) * (0.35 + 0.55*broadWear) * (1.0 - uLocalPart*0.72);
+        float grip = 1.0 - smoothstep(0.11, 0.31, abs(p.y - 0.73));
+        float contact = mix(max(grip*0.76, max(sill, well)), 0.77, uLocalPart);
+        float chips = smoothstep(0.52, 0.76, specks*0.68 + broadWear*0.32) * edge;
+        vec2 p1 = p.xy + p.z*vec2(0.62, -0.27);
+        vec2 p2 = vec2(dot(p, vec3(0.59, 0.74, 0.52)), dot(p, vec3(-0.66, 0.49, 0.27)));
+        vec2 cut = cuts(p1, 17.0, 2.1)*0.87 + cuts(p2, 32.0, -9.1)*0.52;
+        cut *= uExposedMetal*(0.20 + 0.80*max(contact, edge*0.92))*(0.68 + 0.52*broadWear);
+        float polished = uExposedMetal*(edge*0.35 + contact*0.24)*smoothstep(0.42, 0.69, broadWear);
+        float exposed = clamp(uExposedMetal*chips*0.87 + cut.y + polished, 0.0, 0.72);
+        diffuseColor.rgb *= (0.81 + 0.34*broadWear) * (1.0 - cut.x*0.48);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.139, 0.094, 0.054), dust);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.28, 0.245, 0.194), exposed);
+        roughnessFactor = clamp(mix(mix(roughnessFactor, 0.95, dust), 0.23, exposed) + cut.x*0.12, 0.21, 1.0);
       `)
       .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
         metalnessFactor = mix(metalnessFactor*(1.0 - dust), 0.88, exposed);
@@ -843,9 +874,12 @@ export function buildAircraft(renderer, envCube, quality, sunDirection) {
   mapHullSkin(built.hull.geometry);
   bakeContactShade(built);
   for (const [name, wear, dust] of [
-    ['frame', 0.31, 0.23], ['panel', 0.20, 0.29], ['steel', 0.15, 0.22], ['trim', 0.12, 0.13],
-    ['black', 0.0, 0.12], ['floor', 0.025, 0.32], ['mat', 0.0, 0.18], ['leatherB', 0.0, 0.10],
+    ['frame', 0.80, 0.28], ['panel', 0.58, 0.32], ['steel', 0.58, 0.22], ['trim', 0.61, 0.17],
+    ['black', 0.0, 0.12], ['floor', 0.64, 0.43], ['mat', 0.0, 0.18], ['leatherB', 0.0, 0.10],
   ]) if (built[name]) finishCabinMaterial(built[name].material, wear, dust);
+  for (const [name, strength] of [['frame', 0.80], ['steel', 0.65], ['trim', 0.73], ['red', 0.38]]) {
+    finishCabinMaterial(mats[name], strength, 0.07, true);
+  }
   for (const [name, material] of Object.entries(mats)) {
     if (name === 'atlas') continue;
     finishScannedMaterial(material, name === 'hull');

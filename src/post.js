@@ -20,7 +20,7 @@ export class Post {
       vec3 highlights(vec3 rgb) {
         rgb = min(rgb, vec3(28.0));
         float energy = dot(rgb, vec3(0.2126, 0.7152, 0.0722));
-        return rgb * smoothstep(0.87, 1.85, energy);
+        return rgb * smoothstep(0.74, 1.55, energy);
       }
       void main(){
         vec3 a = texture(t, vUv + px*vec2(-1,-1)).rgb, b = texture(t, vUv + px*vec2(1,-1)).rgb, c = texture(t, vUv + px*vec2(-1,1)).rgb, d = texture(t, vUv + px*vec2(1,1)).rgb;
@@ -38,19 +38,32 @@ export class Post {
         o = vec4(mix(texture(base, vUv).rgb, s/16.0, mixk), 1.0);
       }`, { t: { value: null }, base: { value: null }, px: { value: new THREE.Vector2() }, mixk: { value: 0.6 } });
     this.final = pass(`precision highp float; in vec2 vUv; out vec4 o;
-      uniform sampler2D t; uniform sampler2D bloom; uniform float exposure; uniform float time; uniform vec2 res; uniform vec2 sunUv; uniform float sunVis;
+      uniform sampler2D t; uniform sampler2D bloom; uniform sampler2D halation; uniform float exposure; uniform float time; uniform vec2 res; uniform vec2 sunUv; uniform float sunVis;
       vec3 film(vec3 x){ return clamp(x*(2.51*x+0.03)/(x*(2.43*x+0.59)+0.14), 0.0, 1.0); }
       float h(vec2 p){ vec3 p3 = fract(vec3(p.xyx)*0.1031); p3 += dot(p3, p3.yzx+33.33); return fract((p3.x+p3.y)*p3.z); }
       void main(){
         vec2 c = vUv - 0.5; float r2 = dot(c, c);
-        vec2 uv = 0.5 + c*(1.0 + 0.018*r2);             // slight barrel
-        vec2 ca = c*r2*0.0025;                           // fringing only toward the corners
-        vec3 col = vec3(texture(t, uv + ca).r, texture(t, uv).g, texture(t, uv - ca).b);
+        vec2 uv = 0.5 + c*(1.0 + 0.018*r2);
+        vec2 ca = c * (0.0004 + r2*0.0083);
+        vec3 col = vec3(texture(t, uv + ca).r, texture(t, uv).g, texture(t, uv - ca*0.78).b);
         vec3 bl = texture(bloom, uv).rgb;
-        col += bl * vec3(0.27, 0.23, 0.18);
-        // Local veiling glare preserves the cabin's dark tones away from the sun.
-        vec2 sd = (uv - sunUv)*vec2(res.x/res.y, 1.0);
-        col += vec3(1.0, 0.88, 0.72)*sunVis*(0.050/(1.0 + 105.0*dot(sd, sd)));
+        vec3 halo = texture(halation, uv).rgb;
+        col += bl * vec3(0.39, 0.32, 0.24);
+        col += max(halo - bl*0.48, 0.0) * vec3(0.24, 0.091, 0.038);
+        // The flare responds to actual bright pixels at the projected sun,
+        // so architecture and canopy frames cut the source as it moves.
+        vec2 aspect = vec2(res.x/res.y, 1.0);
+        vec2 sd = (uv - sunUv)*aspect;
+        float source = dot(texture(bloom, clamp(sunUv, vec2(0.0), vec2(1.0))).rgb, vec3(0.25, 0.61, 0.14));
+        float flare = sunVis * smoothstep(0.085, 1.7, source);
+        vec2 core = (uv - 0.5)*aspect;
+        vec2 opticalAxis = (sunUv - 0.5)*aspect;
+        vec2 ghost = core + opticalAxis*0.70;
+        float orb = exp(-dot(ghost, ghost)*260.0);
+        vec2 ringUv = core - opticalAxis*0.39;
+        float ring = exp(-pow((length(ringUv) - 0.073)*82.0, 2.0));
+        col += vec3(1.0, 0.81, 0.57) * flare * (0.16/(1.0 + 54.0*dot(sd, sd)));
+        col += vec3(1.0, 0.74, 0.48) * flare * (0.037*orb + 0.017*ring);
         col *= exposure;
         col *= 1.0 - 0.24*smoothstep(0.12, 0.85, r2*2.0);
         col = film(col);
@@ -66,7 +79,7 @@ export class Post {
         float lum = dot(col, vec3(0.3, 0.59, 0.11));
         col += (h(gl_FragCoord.xy + fract(time)*97.0) - 0.5)*0.014*(1.0 - 0.7*lum);
         o = vec4(col, 1.0);
-      }`, { t: { value: null }, bloom: { value: null }, exposure: { value: 1 }, time: { value: 0 }, res: { value: new THREE.Vector2() }, sunUv: { value: new THREE.Vector2(0.5, 0.5) }, sunVis: { value: 0 } });
+      }`, { t: { value: null }, bloom: { value: null }, halation: { value: null }, exposure: { value: 1 }, time: { value: 0 }, res: { value: new THREE.Vector2() }, sunUv: { value: new THREE.Vector2(0.5, 0.5) }, sunVis: { value: 0 } });
     this.resize(1, 1);
   }
   resize(w, h) {
@@ -98,7 +111,7 @@ export class Post {
       u.px.value.set(1 / this.chain[i + 1].width, 1 / this.chain[i + 1].height);
       this.blit(this.up, this.ups[i]); low = this.ups[i].texture;
     }
-    const f = this.final.uniforms; f.t.value = this.main.texture; f.bloom.value = low; f.exposure.value = this.exposure; f.time.value = time;
+    const f = this.final.uniforms; f.t.value = this.main.texture; f.bloom.value = low; f.halation.value = this.ups[3].texture; f.exposure.value = this.exposure; f.time.value = time;
     this.blit(this.final, null);
     r.setRenderTarget(null);
   }

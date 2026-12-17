@@ -7,8 +7,8 @@ export const TIME_OF_DAY = {
   dawn: { direction: [0.92, 0.12, -0.39], color: [3.2, 1.88, 1.17], daylight: 0.09 },
   noon: { direction: [-0.34, 0.88, -0.32], color: [3.73, 3.52, 3.13], daylight: 1.0 },
   afternoon: { direction: [-0.90, 0.31, 0.31], color: [3.91, 3.14, 2.18], daylight: 0.45 },
-  sunset: { direction: [-0.967, 0.045, 0.246], color: [3.75, 2.663, 1.612], daylight: 0 },
-  dusk: { direction: [-0.95, -0.046, 0.30], color: [0, 0, 0], daylight: -1 },
+  sunset: { direction: [0.182, 0.220, -0.958], color: [3.85, 2.57, 1.34], daylight: 0 },
+  dusk: { direction: [0.18, -0.043, -0.982], color: [0, 0, 0], daylight: -1 },
 };
 
 const ATMO = /* glsl */`
@@ -35,6 +35,7 @@ vec3 skyBase(vec3 d){
   vec3 duskSky = mix(vec3(0.050, 0.061, 0.087), vec3(0.16, 0.109, 0.089), exp(-h*10.0));
   c = mix(c, duskSky, dusk);
   c += vec3(1.0, 0.68, 0.38) * mix(1.0, 0.44, abs(uDaylight)) * (0.13*pow(mu, 7.0) + 1.38*pow(mu, 160.0)) * (0.20 + 0.80*exp(-h*5.0));
+  c += vec3(1.0, 0.53, 0.23) * pow(mu, 430.0) * (1.0 - abs(uDaylight))*1.09;
   return c;
 }
 vec3 fogColor(vec3 d){
