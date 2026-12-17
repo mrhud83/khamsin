@@ -6,6 +6,8 @@ function pass(frag, uniforms) {
   return new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: FS_VERT, fragmentShader: frag, uniforms, depthTest: false, depthWrite: false });
 }
 
+export const daylightExposure = (sun) => 0.56 + 0.065 * (1 - sun);
+
 export class Post {
   constructor(renderer, quality) {
     this.r = renderer; this.q = quality;
@@ -13,12 +15,17 @@ export class Post {
     this.quad.frustumCulled = false;
     this.scene = new THREE.Scene(); this.scene.add(this.quad);
     this.cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
-    this.exposure = 0.78;
+    this.exposure = daylightExposure(1);
     this.down = pass(`precision highp float; in vec2 vUv; out vec4 o; uniform sampler2D t; uniform vec2 px; uniform float first;
+      vec3 highlights(vec3 rgb) {
+        rgb = min(rgb, vec3(28.0));
+        float energy = dot(rgb, vec3(0.2126, 0.7152, 0.0722));
+        return rgb * smoothstep(0.87, 1.85, energy);
+      }
       void main(){
         vec3 a = texture(t, vUv + px*vec2(-1,-1)).rgb, b = texture(t, vUv + px*vec2(1,-1)).rgb, c = texture(t, vUv + px*vec2(-1,1)).rgb, d = texture(t, vUv + px*vec2(1,1)).rgb;
         if (first > 0.5) { // soft knee + firefly clamp on the first downsample
-          a = min(a, vec3(40.0)); b = min(b, vec3(40.0)); c = min(c, vec3(40.0)); d = min(d, vec3(40.0));
+          a = highlights(a); b = highlights(b); c = highlights(c); d = highlights(d);
           float wa = 1.0/(1.0+dot(a,vec3(.3))), wb = 1.0/(1.0+dot(b,vec3(.3))), wc = 1.0/(1.0+dot(c,vec3(.3))), wd = 1.0/(1.0+dot(d,vec3(.3)));
           o = vec4((a*wa+b*wb+c*wc+d*wd)/(wa+wb+wc+wd), 1.0);
         } else o = vec4((a+b+c+d)*0.25, 1.0);
@@ -40,11 +47,10 @@ export class Post {
         vec2 ca = c*r2*0.0025;                           // fringing only toward the corners
         vec3 col = vec3(texture(t, uv + ca).r, texture(t, uv).g, texture(t, uv - ca).b);
         vec3 bl = texture(bloom, uv).rgb;
-        float bloomLuma = dot(bl, vec3(0.2126, 0.7152, 0.0722));
-        col += bl * 0.078 * smoothstep(0.55, 1.74, bloomLuma);
+        col += bl * vec3(0.27, 0.23, 0.18);
         // Local veiling glare preserves the cabin's dark tones away from the sun.
         vec2 sd = (uv - sunUv)*vec2(res.x/res.y, 1.0);
-        col += vec3(1.0, 0.88, 0.72)*sunVis*(0.049/(1.0 + 45.0*dot(sd, sd)));
+        col += vec3(1.0, 0.88, 0.72)*sunVis*(0.050/(1.0 + 105.0*dot(sd, sd)));
         col *= exposure;
         col *= 1.0 - 0.24*smoothstep(0.12, 0.85, r2*2.0);
         col = film(col);

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { cliffBounds, rockRelief } from './escarpment.js';
 
 // The land is built offline (pipeline/terrain.py): uplift, hydraulic and thermal erosion, dunes, baked sun shadow and sky occlusion.
-export async function loadTerrain() {
+export async function loadTerrain(sunDir) {
   const meta = await (await fetch('data/terrain.json')).json();
   const R = meta.res, half = meta.half, cell = (2 * half) / R;
   const bmp = await createImageBitmap(await (await fetch('data/terrain_h.png')).blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
@@ -18,6 +18,46 @@ export async function loadTerrain() {
     const x0 = fx | 0, z0 = fz | 0, tx = fx - x0, tz = fz - z0, o = z0 * R + x0;
     return ((H[o] * (1 - tx) + H[o + 1] * tx) * (1 - tz) + (H[o + R] * (1 - tx) + H[o + R + 1] * tx) * tz) * edge(x, z);
   };
+  // Re-light the eroded heightfield for the current sun. The old bake's
+  // high sun cannot cast the long ridge shadows visible at this angle.
+  const lightRes = Math.min(R, 1024);
+  const lightCell = (2 * half) / lightRes;
+  const lightData = new Uint8Array(lightRes * lightRes * 2);
+  const raySteps = [];
+  for (let d = lightCell; d <= 18000; d *= 1.28) {
+    raySteps.push({ x: d * sunDir.x, z: d * sunDir.z, y: d * sunDir.y + lightCell * 0.23, penumbra: Math.max(3.0, d * 0.012) });
+  }
+  const curvatureRadii = [55, 155];
+  for (let j = 0; j < lightRes; j++) {
+    const z = (j + 0.5) * lightCell - half;
+    for (let i = 0; i < lightRes; i++) {
+      const x = (i + 0.5) * lightCell - half;
+      const h = baseHeight(x, z);
+      let sun = 1;
+      for (const step of raySteps) {
+        const clearance = h + step.y - baseHeight(x + step.x, z + step.z);
+        sun = Math.min(sun, 0.5 + clearance / step.penumbra);
+        if (sun <= 0) break;
+      }
+      const k = (j * lightRes + i) * 2;
+      lightData[k] = Math.round(Math.max(0, sun) * 255);
+      // Concavity isolates the eroded gullies and talus fans at mountain scale.
+      let concavity = 0;
+      if (h > 70) {
+        for (const radius of curvatureRadii) {
+          const surround = baseHeight(x + radius, z) + baseHeight(x - radius, z)
+            + baseHeight(x, z + radius) + baseHeight(x, z - radius);
+          concavity += (surround * 0.25 - h) / radius;
+        }
+      }
+      lightData[k + 1] = Math.round(Math.max(0, Math.min(255, 128 + concavity * 310)));
+    }
+  }
+  const reliefTex = new THREE.DataTexture(lightData, lightRes, lightRes, THREE.RGFormat);
+  reliefTex.minFilter = THREE.LinearMipmapLinearFilter;
+  reliefTex.magFilter = THREE.LinearFilter;
+  reliefTex.generateMipmaps = true;
+  reliefTex.needsUpdate = true;
   const tex = (name) => new Promise((res) => new THREE.TextureLoader().load(`data/${name}.webp`, (t) => { t.flipY = false; t.colorSpace = THREE.NoColorSpace; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = 4; res(t); }));
   const [nTex, lTex] = await Promise.all([tex('terrain_n'), tex('terrain_l')]);
   const coord = (t) => Math.sign(t) * (0.5 * Math.abs(t) + 0.5 * Math.abs(t) ** 3) * half;
@@ -81,5 +121,5 @@ export async function loadTerrain() {
     });
     return { basin: mesh(axis, axis, baseHeight, { left, right, near, far }), patch };
   }
-  return { H, R, half, cell, height, geometry, nTex, lTex };
+  return { H, R, half, cell, height, geometry, nTex, lTex, reliefTex };
 }

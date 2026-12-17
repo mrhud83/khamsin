@@ -4,7 +4,7 @@ import { buildAircraft, EYE_LOCAL } from './aircraft.js';
 import { Mfd } from './instruments.js';
 import { Flight } from './flight.js';
 import { Sound } from './audio.js';
-import { Post } from './post.js';
+import { Post, daylightExposure } from './post.js';
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('c');
@@ -134,7 +134,7 @@ async function init() {
   const envScene = new THREE.Scene();
   const envSky = new THREE.Mesh(world.sky.geometry, world.skyMat.clone()); envSky.material.uniforms.uSunDir = world.shared.uSunDir; envSky.material.uniforms.uDisc = { value: 0 }; envSky.material.uniforms.uTime = world.shared.uTime;
   envSky.frustumCulled = false; envScene.add(envSky);
-  const gnd = new THREE.Mesh(new THREE.CircleGeometry(4000, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.51, 0.44, 0.34) })); gnd.position.y = -30; envScene.add(gnd);
+  const gnd = new THREE.Mesh(new THREE.CircleGeometry(4000, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.31, 0.255, 0.184) })); gnd.position.y = -30; envScene.add(gnd);
   const cubeCam = new THREE.CubeCamera(1, 9000, cubeRT); cubeCam.update(renderer, envScene);
   const pm = new THREE.PMREMGenerator(renderer); const envMap = pm.fromCubemap(cubeRT.texture).texture;
 
@@ -238,7 +238,7 @@ function render(dt) {
   const onScreen = tmpV.z < 1 && Math.abs(tmpV.x) < 1.3 && Math.abs(tmpV.y) < 1.3 ? 1 : 0;
   fu.sunVis.value += (onScreen * sunVis - fu.sunVis.value) * Math.min(1, dt * 6);
   // exposure: the pilot's eye opens up slightly in shade
-  const expT = 0.78 + 0.105 * (1 - sunVis);
+  const expT = daylightExposure(sunVis);
   post.exposure += (expT - post.exposure) * Math.min(1, dt * (expT < post.exposure ? 2.5 : 1.0));
 
   renderer.setRenderTarget(post.main); renderer.clear();
@@ -267,7 +267,7 @@ window.__shot = (o) => {
   if (needsResize) size();
   if (o.pos) { flight.pos.set(...o.pos); flight.quat.setFromEuler(new THREE.Euler(o.pitch || 0, o.yaw || 0, o.roll || 0, 'YXZ')); flight.vel.set(0, 0, -(o.speed ?? 40)).applyQuaternion(flight.quat); flight.speed = o.speed ?? 40; flight.fwdSpeed = flight.speed; flight.pitch = o.pitch || 0; flight.roll = o.roll || 0; flight.heading = o.yaw || 0; flight.agl = flight.pos.y - 2.2 - world.groundHeight(flight.pos.x, flight.pos.z); }
   view = o.view || 'cockpit'; look.yaw = look.tyaw = o.lookYaw || 0; look.pitch = look.tpitch = o.lookPitch ?? cockpitLook; chaseYaw.v = (o.yaw || 0) + (o.orbit || 0); if (o.dist) chaseDist = o.dist;
-  sunVis = world.sunAt(flight.pos); post.exposure = 0.78 + 0.105 * (1 - sunVis); headOff.set(0, 0, 0);
+  sunVis = world.sunAt(flight.pos); post.exposure = daylightExposure(sunVis); headOff.set(0, 0, 0);
   for (let i = 0; i < (o.frames || 3); i++) { placeCameras(0.016); if (o.fov) { camC.fov = camW.fov = o.fov; camC.updateProjectionMatrix(); camW.updateProjectionMatrix(); } render(0.016); }
   return canvas.toDataURL('image/jpeg', 0.92);
 };
