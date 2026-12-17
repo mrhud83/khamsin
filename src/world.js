@@ -65,7 +65,8 @@ vec3 applyFog(vec3 col, vec3 wp){
   float total = haze + dust;
   vec3 scatter = mix(fogColor(dir), dustLight, dust/max(total, 1e-4));
   float transmittance = exp(-total);
-  return col*transmittance + scatter*(1.0 - transmittance);
+  vec3 hazed = col*transmittance + scatter*(1.0 - transmittance);
+  return mix(hazed, skyBase(dir), smoothstep(12000.0, 47000.0, dist));
 }
 `;
 
@@ -400,7 +401,7 @@ uniform float uDisc;
 float fbmS(vec2 p){ float a = 0.5, s = 0.0; for (int i = 0; i < 5; i++){ s += a*vnoise(p); p = p*2.07 + 13.1; a *= 0.5; } return s; }
 void main(){
   vec3 d = normalize(vDir);
-  vec3 c = d.y >= 0.0 ? skyBase(d) : fogColor(d);
+  vec3 c = skyBase(d);
   if (d.y > 0.0) {
     // thin high cirrus, drawn out by the jet stream
     vec2 p = d.xz/(d.y + 0.12);
