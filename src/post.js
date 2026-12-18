@@ -24,12 +24,18 @@ export class Post {
       void main() {
         vec3 c = texture(t, vUv).rgb;
         float energy = peak(c);
-        if (energy > 0.95) {
+        if (energy > 0.0625) {
           vec2 x = vec2(px.x, 0.0), y = vec2(0.0, px.y);
           float support = max(max(peak(texture(t,vUv+x).rgb), peak(texture(t,vUv-x).rgb)),
                               max(peak(texture(t,vUv+y).rgb), peak(texture(t,vUv-y).rgb)));
-          float ceiling = 0.62 + support*1.65;
-          c *= min(1.0, ceiling/energy);
+          if (energy > support*1.14 + 0.012) {
+            // A diagonal rail can miss all four cardinal taps. Preserve it when
+            // there is support on both sides along either diagonal.
+            float diagonal = max(min(peak(texture(t,vUv+x+y).rgb), peak(texture(t,vUv-x-y).rgb)),
+                                 min(peak(texture(t,vUv+x-y).rgb), peak(texture(t,vUv-x+y).rgb)));
+            float ceiling = 0.012 + max(support, diagonal)*1.14;
+            c *= min(1.0, ceiling/energy);
+          }
         }
         o = vec4(c, 1.0);
       }`, { t: { value: null }, px: { value: new THREE.Vector2() } });
