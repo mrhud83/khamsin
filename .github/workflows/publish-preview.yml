@@ -21,7 +21,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           # Build the reviewed working branch revision without merging it.
-          ref: a262ae2c975aace94e3d341512d149ba61305f62
+          ref: c7291b57b70304c0c2d35c4026247ea05cf1486a
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
