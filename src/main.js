@@ -1,3 +1,4 @@
+import { sorties, Sortie, best } from './missions.js';
 import * as THREE from 'three';
 import { renderSize, adaptiveScale } from './resolution.js';
 import { buildWorld, TIME_OF_DAY } from './world.js';
@@ -65,6 +66,11 @@ let exposureEV = 0;
 const touch = { l: null, r: null, lx: 0, ly: 0, rx: 0, ry: 0, up: 0, down: 0, boost: 0, brake: 0 };
 addEventListener('keydown', (e) => {
   if (e.repeat || !started) return;
+  if(combat?.sortie?.done||combat?.overShown){
+    if(e.code==='KeyR')restartMission();
+    if(e.code==='Escape')chooseMission();
+    return;
+  }
   if (e.code === 'KeyG') { toggleScene(); return; }
   if (e.code === 'KeyP') { recorder && recorder.toggle(); return; }
   if (e.code === 'Escape' && !$('scene-panel').hidden) { toggleScene(false); return; }
@@ -220,12 +226,74 @@ const pilotAngle = $('pilot-angle');
 const weather = $('weather');
 const tmpV = new THREE.Vector3(), tmpV2 = new THREE.Vector3(), tmpQ = new THREE.Quaternion(), tmpE = new THREE.Euler();
 
-function restartMission() {
+let selected=sorties[0];
+const missionButtons=sorties.map((spec,i)=>{
+  const button=document.createElement('button');
+  button.type='button';
+  button.innerHTML='<small>0'+(i+1)+'</small><strong>'+spec.name+'</strong><span>'+spec.role+'</span>';
+  button.onclick=()=>selectMission(spec);
+  $('sorties').append(button);
+  return button;
+});
+function selectMission(spec){
+  selected=spec;
+  missionButtons.forEach((b,i)=>{
+    b.setAttribute('aria-pressed',String(sorties[i]===spec));
+    const cleared=best(sorties[i].id)>0;
+    b.firstElementChild.textContent=cleared?'✓':'0'+(i+1);
+    b.classList.toggle('cleared',cleared);
+  });
+  $('brief').textContent=coarse?spec.brief:spec.brief.replace('Hold Dash','Hold Shift')
+    .replace('brake below','hold B to brake below').replace('Hover over','Use B to slow. Hover over');
+  const record=best(spec.id);
+  $('record').textContent=record?'Best flight  '+record.toFixed(2)+' s':'';
+}
+selectMission(selected);
+function chooseMission(){
+  toggleScene(false);
+  if(recorder?.on) recorder.stop();
+  started=false;
+  combat.started=false;
+  combat.reset(); respawn(); setView('chase');
+  document.body.classList.remove('objective');
+  for(const id of ['status','fire','scene-controls'])$(id).classList.add('hide');
+  $('intro').classList.remove('gone'); $('intro').inert=false;
+  selectMission(selected);
+  $('begin').focus({preventScroll:true});
+}
+function restartMission(){
+  toggleScene(false);
+  started=true;
+  $('intro').inert=true;
+  $('intro').classList.add('gone');
+  $('scene-controls').classList.remove('hide');
+  $('status').classList.remove('hide');
+  $('fire').classList.toggle('hide',!selected.armed);
+  document.body.classList.toggle('objective',selected.id!=='endless');
+  $('result').textContent='Shot down';
+  $('resultDetail').textContent='';
+  $('over').classList.remove('win');
+  for(const k in inp) inp[k]=0;
+  acc=0; inspect=0; deathView=false;
   respawn();
-  flight.assist = true;
-  combat.reset();
-  combat.started = true;
+  flight.assist=true;
+  combat.reset(); combat.started=true;
+  combat.sortie=new Sortie(selected,combat);
+  sunVis=world.sunAt(flight.pos);
   setView('cockpit');
+}
+function debrief(m){
+  combat.overShown=true;
+  releasePointer();
+  $('banner').classList.remove('show');
+  $('result').textContent=selected.name+(m.win?'  /  Complete':'  /  Failed');
+  $('overStats').textContent=m.reason;
+  $('resultDetail').textContent=m.elapsed.toFixed(2)+' s   ·   '+Math.round(combat.health)+'% hull'+(m.record?'   ·   Personal best':'');
+  $('over').classList.toggle('win',m.win);
+  $('over').classList.remove('hide');
+  document.body.classList.add('over');
+  if(m.win)sound.click();
+  $('again').focus({preventScroll:true});
 }
 function respawn() {
   post.releaseHistory();
@@ -284,16 +352,8 @@ async function init() {
   combat = new Combat({ renderer, world, flight, craft, sound, acScene, quality, coarse });
   bindSceneControls(refreshReflections);
   bindFireButtons();
-  $('gate-run').addEventListener('click', () => {
-    toggleScene(false); restartMission();
-    flight.pos.copy(world.course.start);
-    flight.heading = 0; flight.quat.identity(); flight.vel.set(0,0,-48);
-    flight.speed = flight.fwdSpeed = 48;
-    flight.agl = flight.pos.y-world.groundHeight(flight.pos.x,flight.pos.z)-2.2;
-    combat.runGate = 0; combat.breakT = Infinity;
-    combat.notice('South passage · Clear all three spans');
-    resetLook();
-  });
+  $('gate-run').addEventListener('click', chooseMission);
+  $('missions').addEventListener('click', chooseMission);
   $('again').addEventListener('click', restartMission);
   $('restart').addEventListener('click', () => { toggleScene(false); restartMission(); });
   recorder = new Recorder({
@@ -317,11 +377,7 @@ async function init() {
   window.__ready = true;
   $('loading').classList.add('hide'); $('begin').classList.remove('hide');
   if (coarse) { document.body.classList.add('touch'); bindTouch(); }
-  $('begin').addEventListener('click', () => {
-    started = true; setView('cockpit'); respawn(); $('scene-controls').classList.remove('hide'); sound.start(); $('intro').classList.add('gone');
-    for (const id of ['status', 'fire']) $(id).classList.remove('hide');
-    combat.reset(); combat.started = true;
-  });
+  $('begin').addEventListener('click', () => {sound.start();restartMission();});
   if (debug) { started = true; setView('cockpit'); $('intro').classList.add('gone'); $('scene-controls').classList.remove('hide'); for (const id of ['status', 'fire']) $(id).classList.remove('hide'); combat.reset(); combat.started = true; }
   last = performance.now();
   if (!window.__hold) requestAnimationFrame(frame);
@@ -376,6 +432,7 @@ let last = 0, acc = 0, frameAvg = 16, scaleT = 0;
 const state = {};
 let deathView = false;
 function simulate(dt) {
+  if(combat.overShown)return;
   readInput(dt);
   if (combat.downed && !combat.dead) { combat.downT = (combat.downT || 0) + dt; combat.downInput(inp, combat.downT); flight.assist = false; }
   if (!combat.downed && !combat.dead) flight.updateSkim(dt, inp.dash);
@@ -395,7 +452,12 @@ function simulate(dt) {
   // Use the last displayed camera so a click matches the image under the cursor.
   combat.pointer = tap || (aiming ? pointer : null);
   combat.update(dt, fire.mg || !!tap, fire.cannon, camW, view);
-  if (combat.didFireMG || fire.mouseMg || combat.dead || combat.downed) tap = null;
+  const mission=combat.sortie;
+  if(mission && mission.id!=='endless'){
+    mission.tick(dt,combat);
+    if(mission.done)debrief(mission);
+  }
+  if (!selected.armed || combat.didFireMG || fire.mouseMg || combat.dead || combat.downed) tap = null;
   // shot down: cut to a slow orbit over the wreck
   if (combat.dead && !deathView) { deathView = true; setView('high'); }
   if (!combat.dead) deathView = false;
@@ -507,6 +569,7 @@ function drawHud() {
   if (hudc.width !== Math.round(W * d) || hudc.height !== Math.round(H * d)) { hudc.width = Math.round(W * d); hudc.height = Math.round(H * d); }
   hudg.setTransform(d, 0, 0, d, 0, 0);
   combat.drawHud(hudg, camW, W, H, view);
+  combat.sortie?.draw(hudg,camW,W,H,combat);
 }
 function frame(now) {
   requestAnimationFrame(frame);

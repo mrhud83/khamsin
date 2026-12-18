@@ -77,6 +77,7 @@ export class Combat {
   }
 
   reset() {
+    this.sortie=null; this.target=null; this.repaired=false;
     for (const b of this.bullets) b.dead = true;
     this.bullets.length = 0; this.hostile.length = 0;
     this.raiders.clear(); this.fx.clear();
@@ -99,12 +100,16 @@ export class Combat {
     const fl = this.flight, gate = this.world.course.gates[this.runGate];
     if (beforeZ <= gate.z || fl.pos.z > gate.z) return;
     if (Math.abs(fl.pos.x-gate.x)>29 || fl.pos.y>gate.lintel-2.6) {
-      this.notice('Span missed · Circle back');
+      if(this.sortie) this.sortie.finish(false,'Missed span '+(this.runGate+1));
+      else this.notice('Span missed · Circle back');
       return;
     }
     this.sound.click();
     this.runGate++;
-    if (this.runGate === 3) {
+    if(this.sortie && (this.runGate===3||this.sortie.id==='rescue')){
+      this.runGate=-1;
+      this.notice(this.sortie.id==='race'?'Brake in the zone':'Beacon ahead · Slow down');
+    } else if (this.runGate === 3) {
       this.runGate = -1; this.breakT = 4; fl.charge = 1;
       this.notice('Passage clear · Surge ready');
     } else this.notice('Span '+this.runGate+' / 3 · Keep low');
@@ -119,10 +124,10 @@ export class Combat {
     const player = { pos: (this._pp || (this._pp = new THREE.Vector3())).copy(HIT_CENTRE).applyQuaternion(q).add(fl.pos), vel: fl.vel, speed: fl.speed, dead: this.downed || this.dead };
     this.player = player;
     const grit = this.grit || 0;
-    player.visibility = 540-365*grit;
+    player.visibility = this.sortie?.masked ? 95 : 540-365*grit;
 
     // waves
-    if (this.started && !this.dead) {
+    if (this.started && !this.dead && (!this.sortie || this.sortie.id==="endless")) {
       const active = this.raiders.list.length;
       if (active === 0) {
         if (this.wave > 0 && !this.repaired) { this.repaired = true; this.health = Math.min(100, this.health + 35); }
@@ -132,9 +137,10 @@ export class Combat {
     }
 
     // weapons
-    this.trackSight(cam,eye,fwd);
+    const armed = !this.sortie || this.sortie.spec.armed;
+    if (armed) this.trackSight(cam,eye,fwd);
     this.mgT = Math.max(-0.001, this.mgT - dt); this.canT = Math.max(-0.001, this.canT - dt);
-    const canFire = !this.downed && !this.dead && !fl.crashed;
+    const canFire = armed && !this.downed && !this.dead && !fl.crashed;
     let fired = false;
     this.didFireMG = canFire && fireMG && this.mgT <= 0;
     if (this.didFireMG) while (this.mgT <= 0) { this.mgT += 1 / MG.rate; this.fireGun(eye, fwd, this.gunIdx = (this.gunIdx ^ 1) || 0, view); fired = true; }
@@ -389,7 +395,11 @@ export class Combat {
     }
   }
 
-  onKill() {
+  onKill(ship) {
+    if(ship && ship===this.sortie?.leader){
+      this.sortie.leaderHit=true;
+      this.notice('Command down · Break away');
+    }
     this.kills++;
     this.killFlash = 1;
   }
@@ -423,6 +433,10 @@ export class Combat {
   }
   showOver() {
     this.overShown = true;
+    if(this.sortie && this.sortie.id!=='endless'){
+      this.sortie.finish(false,'Aircraft lost');
+      return;
+    }
     this.$('overStats').textContent = `Wave ${Math.max(1, this.wave)} · ${this.kills} raider${this.kills === 1 ? '' : 's'} down`;
     this.$('over').classList.remove('hide');
     document.body.classList.add('over');
@@ -504,7 +518,7 @@ export class Combat {
       const fwd = this._f.set(0, 0, -1).applyQuaternion(fl.quat);
       if (this.pointer) v.set(this.pointer.x,this.pointer.y,0);
       else proj(eye.clone().addScaledVector(fwd, 450), v);
-      if (v.z < 1 && Math.abs(v.x) < 1.1 && Math.abs(v.y) < 1.1) {
+      if ((!this.sortie || this.sortie.spec.armed) && v.z < 1 && Math.abs(v.x) < 1.1 && Math.abs(v.y) < 1.1) {
         const x = sx(v), y = sy(v);
         g.strokeStyle = 'rgba(255,236,200,0.85)'; g.lineWidth = 1.5;
         g.beginPath(); for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + Math.PI / 4; g.moveTo(x + Math.cos(a - 0.5) * 13, y + Math.sin(a - 0.5) * 13); g.arc(x, y, 13, a - 0.5, a + 0.5); } g.stroke();
@@ -522,14 +536,20 @@ export class Combat {
     for (const e of this.dead ? [] : this.raiders.list) {
       if (e.state !== 'fly') continue;
       const dist = e.pos.distanceTo(cam.position);
-      if (dist > 2600) continue;
+      const command = e===this.sortie?.leader;
+      if (!command && dist > 2600) continue;
       const isT = e === this.target;
       proj(e.pos, v);
       const ahead = this._v2.subVectors(e.pos, cam.position).dot(camFwd) > 0;
       if (ahead && Math.abs(v.x) < 1 && Math.abs(v.y) < 1) {
         const x = sx(v), y = sy(v);
         const s = clamp(1400 / dist * 6, 9, 30);
-        g.strokeStyle = isT ? 'rgba(255,84,52,0.95)' : 'rgba(255,96,64,0.6)'; g.lineWidth = isT ? 1.8 : 1.2;
+        if(command) {
+          g.save(); g.fillStyle='#ffdd87'; g.font='bold 10px system-ui';
+          g.shadowBlur=4; g.shadowColor='#120d04'; g.textAlign='center';
+          g.fillText('COMMAND',x,y-s-6); g.restore();
+        }
+        g.strokeStyle = command ? '#ffdb77' : isT ? 'rgba(255,84,52,0.95)' : 'rgba(255,96,64,0.6)'; g.lineWidth = isT ? 1.8 : 1.2;
         g.beginPath();
         for (const [a, b] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) { g.moveTo(x + a * s, y + b * s * 0.55); g.lineTo(x + a * s, y + b * s); g.lineTo(x + a * s * 0.55, y + b * s); }
         g.stroke();
@@ -547,7 +567,7 @@ export class Combat {
         const a = Math.atan2(dy * H, dx * W);
         const x = cx + Math.cos(a) * rad, y = cy + Math.sin(a) * rad;
         const al = clamp(1.2 - dist / 1600, 0.25, 0.95);
-        g.save(); g.translate(x, y); g.rotate(a); g.fillStyle = `rgba(255,86,56,${al})`;
+        g.save(); g.translate(x, y); g.rotate(a); g.fillStyle = command ? "#ffdb77" : `rgba(255,86,56,${al})`;
         g.beginPath(); g.moveTo(9, 0); g.lineTo(-4, -6); g.lineTo(-1, 0); g.lineTo(-4, 6); g.closePath(); g.fill(); g.restore();
       }
     }

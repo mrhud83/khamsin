@@ -89,3 +89,57 @@ body.touch #btns button{width:54px;height:40px;border-radius:9px;border:1px soli
 body.rec #recdot{display:inline-flex}
 @keyframes recblink{50%{opacity:.25}}
 #gate-run{margin-bottom:.85rem;color:#ffe0a7;background:#36291b}
+
+/* Flight board */
+#intro{z-index:5;transition:opacity .34s ease;touch-action:pan-y}
+#intro .card{width:min(100%,26rem)}
+#intro h1{font-size:clamp(2.8rem,8.5vh,5.5rem)}
+#sorties{display:grid;margin:1.45rem 0 .95rem;border-top:1px solid #e7ca8e45}
+#sorties button{display:grid;grid-template-columns:2.4rem 1fr auto;align-items:center;padding:.8rem .7rem;color:#ebdfc7;background:#16100b55;text-align:left;border:0;border-bottom:1px solid #e7ca8e40;font:inherit;cursor:pointer}
+#sorties small,#sorties span,#record,.flight-help summary{font:500 .66rem/1.4 system-ui;letter-spacing:.14em;text-transform:uppercase;color:#d2b685}
+#sorties strong{font:400 1.23rem/1.2 Georgia,serif}
+#sorties button:hover{background:#c7a57024}
+#sorties button[aria-pressed=true]{box-shadow:inset 3px 0 #fdce84;background:linear-gradient(90deg,#c8863969,#dbad5b22);color:#fff5dc}
+#sorties button[aria-pressed=true] span{color:#ffe1a7}
+#brief,.touch-help{color:#efe3c9;font-size:.91rem;line-height:1.5;margin:0 0 .85rem;min-height:4.5em}
+.flight-help summary{cursor:pointer;width:max-content;padding:.4rem 0}
+.flight-help{margin-bottom:1rem}
+.flight-help .keys,.touch-help{margin:.65rem 0}
+body:not(.touch) .touch-help,body.objective #status>span,body.over #scene-controls,body.over #status{display:none}
+#record{display:inline-block;margin-left:1rem;font-size:.6rem}
+#record:empty{display:none}
+#missions{background:#1a140ecc;border:1px solid #dbc09273;color:#f7dfb9;font:inherit;font-size:.82rem;letter-spacing:.18em;text-transform:uppercase;cursor:pointer;padding:1rem}
+#over.win{background:radial-gradient(ellipse at center,#241b0d88,#0e0c09c9)}
+#over.win .kicker{color:#fdd08b}
+#over .card{padding:1rem}
+#overStats{margin-bottom:.6rem}
+#resultDetail{margin:0 0 1.5rem;color:#ebd1a5;font-size:.88rem}
+body.objective #banner{top:13%;font-size:.68rem;letter-spacing:.14em}
+@media(max-width:560px){
+ #intro{padding:5vmin}
+ #sorties button{grid-template-columns:1.9rem 1fr auto;padding:.78rem .5rem}
+ #sorties strong{font-size:1.1rem}
+ #sorties span{font-size:.58rem}
+ #record{display:block;margin:.7rem 0 0}
+ #record:empty{display:none}
+ #missions,#again{padding:.85rem}
+ body.objective #hp{width:54px}
+}
+@media(max-height:550px) and (min-width:570px){
+ #intro{padding:1.2rem 4vw;background:linear-gradient(90deg,#100d09eb,#100d09aa)}
+ #intro .card{max-width:48rem;width:100%;display:grid;grid-template-columns:1.05fr 1fr;column-gap:1.4rem;align-items:start}
+ #sorties{grid-column:1;grid-row:1/8;margin:0}
+ #sorties button{min-height:43px;padding:.55rem .4rem;grid-template-columns:1.6rem 1fr auto}
+ #sorties strong{font-size:1rem}
+ #sorties span{font-size:.55rem}
+ #intro h1{font-size:2.1rem;margin-bottom:.6rem}
+ #intro .kicker{font-size:.57rem}
+ #brief{font-size:.78rem;margin-bottom:.3rem}
+ .flight-help{margin-bottom:.4rem}
+ .flight-help .keys{grid-template-columns:repeat(2,1fr)}
+ #record{margin:.4rem 0}
+ body.objective #banner{top:20%}
+}
+#sorties .cleared small{color:#b3d4af;font-size:.94rem}
+@media(max-height:490px){body.objective #banner{display:none}}
+@media(max-width:430px){body.objective #hp{width:45px}}

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Khamsin — desert citadel dogfight</title>
+<title>Khamsin — flight missions</title>
 <meta name="claude:search" content="Khamsin is a browser dogfight: fly a dragonfly-winged aircraft around a vast stepped sandstone citadel and fight swarms of raider ornithopters with machine guns and cannon. Shot raiders burn, trail smoke and explode on impact. Fly from a detailed glazed cockpit with working instruments or from an outside chase view. Photoreal 3D, three.js, WebGL, ornithopter-style flapping-wing flying game.">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <link rel="stylesheet" href="./style.css">
@@ -12,9 +12,12 @@
 <canvas id="hudc"></canvas>
 <div id="intro">
   <div class="card">
-    <p class="kicker">Dogfight over the citadel</p>
+    <p class="kicker">Citadel flight command</p>
     <h1>Khamsin</h1>
-    <p class="lede">Raiders are crossing the ridge. Skim below 30 m at 25 m/s or faster for two seconds, then tap Dash or press Shift for a burst of speed.</p>
+    <div id="sorties" role="group" aria-label="Select a mission"></div>
+    <p id="brief" aria-live="polite"></p>
+    <details class="flight-help"><summary>Flight controls</summary>
+    <p class="touch-help">Use the stick to pitch and bank. Drag the glass to look around. Hold Dash to accelerate or Brake to slow. Hold Guns and drag to aim.</p>
     <div class="keys">
       <div><b>W S · A D</b><span>pitch · bank</span></div>
       <div><b>Q E</b><span>turn on the spot</span></div>
@@ -25,8 +28,9 @@
       <div><b>Mouse</b><span>aim · Alt-drag to look</span></div>
       <div><b>C · G</b><span>camera · options</span></div>
     </div>
+    </details>
     <div id="loading"><div class="track"><div id="bar"></div></div><p id="stage">Starting</p></div>
-    <button id="begin" class="hide">Take off</button>
+    <button id="begin" class="hide">Launch mission</button><span id="record"></span>
   </div>
 </div>
 <div id="status" class="hide" aria-live="polite">
@@ -36,9 +40,10 @@
 <div id="banner" role="status"></div>
 <div id="over" class="hide">
   <div class="card">
-    <p class="kicker">Shot down</p>
+    <p id="result" class="kicker">Shot down</p>
     <p id="overStats"></p>
-    <button id="again">Fly again</button>
+    <p id="resultDetail"></p>
+    <button id="again">Retry</button> <button id="missions">Missions</button>
   </div>
 </div>
 <div id="scene-controls" class="hide">
@@ -46,7 +51,7 @@
     <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.6 7.6 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7.4 7.4 0 0 0-1.7-1L15 3.5h-4l-.4 2.5a7.4 7.4 0 0 0-1.7 1l-2.4-1-2 3.4L6.6 11a7.6 7.6 0 0 0 0 2l-2 1.6 2 3.4 2.4-1a7.4 7.4 0 0 0 1.7 1l.3 2.5h4l.4-2.5a7.4 7.4 0 0 0 1.7-1l2.4 1 2-3.4zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></svg>
   </button>
   <section id="scene-panel" aria-label="Options" hidden>
-    <div class="scene-row"><button id="gate-run" type="button">Start South Passage · 3 spans</button></div>
+    <div class="scene-row"><button id="gate-run" type="button">Choose mission</button></div>
     <label class="scene-select" for="scene-camera">Camera</label>
     <select id="scene-camera">
       <option value="cockpit">Cockpit</option>
