@@ -10,12 +10,12 @@ export const EYE_LOCAL = v3(0, 1.09, 0.115).add(BODY_OFFSET);
 
 const RINGS = [
   { z: 1.0, a: [1.22, 0.52], b: [1.20, 1.50], c: [0.62, 1.92], ch: [1.12, 0.12], k: [0.55, -0.30], fl: 1.02 },
-  { z: -0.45, a: [0.88, 0.34], b: [1.04, 1.48], c: [0.58, 1.92], ch: [0.84, 0.10], k: [0.51, -0.30], fl: 0.77 },
-  { z: -1.65, a: [0.58, 0.244], b: [0.70, 1.28], c: [0.423, 1.675], ch: [0.55, 0.105], k: [0.36, -0.23], fl: 0.51 },
-  { z: -2.2, a: [0.425, 0.195], b: [0.48, 1.135], c: [0.351, 1.563], ch: [0.402, 0.115], k: [0.25, -0.14], fl: 0.37 },
+  { z: -0.45, a: [0.88, 0.34], b: [1.04, 1.48], c: [0.75, 1.96], ch: [0.84, 0.10], k: [0.51, -0.30], fl: 0.77 },
+  { z: -1.65, a: [0.71, 0.244], b: [0.90, 1.36], c: [0.713, 1.924], ch: [0.68, 0.105], k: [0.36, -0.23], fl: 0.64 },
+  { z: -2.2, a: [0.61, 0.195], b: [0.79, 1.28], c: [0.696, 1.908], ch: [0.59, 0.115], k: [0.25, -0.14], fl: 0.55 },
 ];
 const INSTRUMENT = { y: 0.744, z: -1.46, scale: 0.60 };
-const NOSE = { z: -2.72, lo: [0.281, 0.224], hi: [0.312, 1.359], k: [0.18, 0.06] };
+const NOSE = { z: -2.72, lo: [0.512, 0.224], hi: [0.68, 1.892], k: [0.30, 0.06] };
 const P = (r, key, s = 1) => v3(r[key][0] * s, r[key][1], r.z);
 
 function loadSet(loader, name, aniso) {
@@ -288,30 +288,35 @@ function glassMaterial(envCube, dirt, sunDirection) {
         vec3 cabin = vec3(0.018, 0.016, 0.013)
           + panelMask*vec3(0.023, 0.020, 0.016)
           + vec3(0.42, 0.24, 0.105)*dialHalo*uGlow;
-        vec3 refl = mix(env, cabin, uInside*0.96);
+        vec3 refl = mix(env, cabin, uInside*0.978);
         // Stable projection in the aircraft frame avoids sliding dirt on turns.
         vec3 ax = abs(localN);
         vec2 duv = ax.x > ax.y && ax.x > ax.z ? vL.zy : (ax.y > ax.z ? vL.xz : vL.xy);
         vec3 d1 = sampleSurface(uDirt, duv*0.85).rgb, d2 = sampleSurface(uDirt, duv*2.7 + 0.31).rgb;
         float edge = min(min(vUv.x, 1.0 - vUv.x), min(vUv.y, 1.0 - vUv.y));
         float seal = 1.0 - smoothstep(0.005, 0.092, edge + d1.r*0.045);
-        float film = d1.r*0.17 + d2.r*0.065 + 0.52*seal;
+        float film = d1.r*0.17 + d2.r*0.065 + 0.42*seal;
         float scratches = (d2.g*0.55 + d1.g*0.35);
         float speck = smoothstep(0.42, 0.91, d1.b)*0.07;
         float toSun = max(dot(-V, uSunDir), 0.0);
         vec3 dustCol = vec3(0.75, 0.67, 0.54);
         float glare = uSunVis*(0.16*pow(toSun, 4.0) + 1.9*pow(toSun, 46.0) + 8.5*pow(toSun, 350.0));
-        vec3 col = refl*fres + cabin*(0.06*uInside);
+        // Laminated edge absorption and a second, softer internal reflection.
+        float wedge = (1.0-ndv)*0.031;
+        vec2 echo = dial + vec2(wedge, 0.012);
+        cabin += vec3(0.22,0.115,0.04)*exp(-dot(echo,echo)*720.0)*panelMask*uGlow;
+        float rim = seal*seal*(0.28+0.72*fres);
+        vec3 col = vec3(0.011,0.035,0.031)*rim + refl*fres + cabin*(0.06*uInside);
         col += dustCol*(film + speck)*(0.042 + 0.07*uSunVis + glare*0.42);
         col += vec3(1.0, 0.91, 0.77)*scratches*(0.004 + glare*0.16 + fres*0.028);
-        float a = clamp(fres*(1.0 - 0.45*uInside) + film*0.21 + speck*0.24, 0.0, 0.97);
+        float a = clamp(fres*(1.0 - 0.45*uInside) + film*0.16 + rim*0.28 + speck*0.24, 0.0, 0.97);
         o = vec4(col, a);
       }`,
   });
 }
 
 export function buildAircraft(renderer, envCube, quality, sunDirection) {
-  const aniso = Math.min(renderer.capabilities.getMaxAnisotropy(), 8);
+  const aniso = Math.min(renderer.capabilities.getMaxAnisotropy(), quality.aniso);
   const materialLoads = new THREE.LoadingManager();
   const ready = new Promise((resolve) => { materialLoads.onLoad = resolve; });
   const loader = new THREE.TextureLoader(materialLoads);
@@ -327,9 +332,9 @@ export function buildAircraft(renderer, envCube, quality, sunDirection) {
     hull: std({ map: skin, normalMap: hullNormal, roughnessMap: null }, { color: 0xe6dfd2, rough: 0.66, metal: 0.3, uv: 2.4, env: 0.5, ns: 0.8 }),
     hullDark: std(dark, { color: 0x8c8478, rough: 0.8, metal: 0.7, uv: 0.7, env: 0.9 }),
     frame: std({ normalMap: dark.normalMap, roughnessMap: dark.roughnessMap }, {
-      color: 0x282720, rough: 0.91, metal: 0.23, uv: 0.32, env: 0.44, ns: 0.15,
+      color: 0x31322f, rough: 0.77, metal: 0.37, uv: 0.32, env: 0.54, ns: 0.25,
     }),
-    trim: std(brushed, { color: 0x50453a, rough: 0.84, metal: 0.49, uv: 0.28, env: 0.43, ns: 0.28 }),
+    trim: std(brushed, { color: 0x75624c, rough: 0.68, metal: 0.49, uv: 0.28, env: 0.43, ns: 0.28 }),
     steel: std(brushed, { color: 0x786b5a, rough: 0.86, metal: 0.74, uv: 0.24, env: 0.57, ns: 0.42 }),
     black: std(plastic, { color: 0x6a6256, rough: 0.97, metal: 0.02, uv: 0.23, env: 0.40 }),
     panel: std({ normalMap: paintSet.normalMap }, {
@@ -405,14 +410,14 @@ export function buildAircraft(renderer, envCube, quality, sunDirection) {
   };
 
   // Few, heavy members: two full hoops behind the pilot's shoulders, then long unbroken side glass running forward
-  // to a pair of deep pillars that carry a tall, narrow windscreen. The side panes crease without a frame.
+  // to splayed pillars supporting a continuous overhead light. The side panes crease without a frame.
   const HV = 0.121, HH = 0.113;
   for (const s of [1, -1]) {
     for (let i = 0; i < 3; i++) {
       const A = RINGS[i], B = RINGS[i + 1], open = i >= 1;
       pane([P(A, 'a', s), P(B, 'a', s), P(B, 'b', s), P(A, 'b', s)], !open);
       pane([P(A, 'b', s), P(B, 'b', s), P(B, 'c', s), P(A, 'c', s)], !open);
-      strut(P(A, 'a', s), P(B, 'a', s), 0.074, 0.060); strut(P(A, 'c', s), P(B, 'c', s), 0.151, 0.098);
+      strut(P(A, 'a', s), P(B, 'a', s), 0.074, 0.060); strut(P(A, 'c', s), P(B, 'c', s), 0.083, 0.069);
       if (!open) strut(P(A, 'b', s), P(B, 'b', s));
     }
     const R3 = RINGS[3], lo = v3(NOSE.lo[0] * s, NOSE.lo[1], NOSE.z), hi = v3(NOSE.hi[0] * s, NOSE.hi[1], NOSE.z);
@@ -426,11 +431,11 @@ export function buildAircraft(renderer, envCube, quality, sunDirection) {
       kit.beam('panel', sill[i].clone().add(inward), sill[i+1].clone().add(inward),
         0.044, 0.054, v3(-s*0.71, 0.70, 0), 0.006);
     }
-    strut(P(R3, 'a', s), lo, 0.071, 0.058); strut(P(R3, 'c', s), hi, 0.148, 0.104);
-    strut(lo, hi, HV, HH);
+    strut(P(R3, 'a', s), lo, 0.071, 0.058); strut(P(R3, 'c', s), hi, 0.083, 0.069);
+    strut(lo, hi, 0.071, 0.063);
     // Inner flange of the windscreen post: the seal sits between it and the pane.
-    const upper = hi.clone().lerp(lo, 0.026).add(v3(-s*0.048, 0, 0.079));
-    const lower = lo.clone().lerp(hi, 0.026).add(v3(-s*0.048, 0, 0.079));
+    const upper = hi.clone().lerp(lo, 0.026).add(v3(-s*0.035, 0, 0.042));
+    const lower = lo.clone().lerp(hi, 0.026).add(v3(-s*0.035, 0, 0.042));
     kit.beam('trim', lower, upper, 0.015, 0.014, v3(0, 0, 1), 0.003);
     for (const y of [0.13, 0.43, 0.74, 0.93]) {
       const fastener = lower.clone().lerp(upper, y).add(v3(0, 0, 0.008));
@@ -446,19 +451,15 @@ export function buildAircraft(renderer, envCube, quality, sunDirection) {
     node(hi); node(lo); node(P(R3, 'c', s)); node(P(R3, 'a', s));
   }
   // roof lights and the windscreen itself
-  // One long roof light and one short trapezoid above the vertical screen.
-  pane([P(RINGS[1], 'c', -1), P(RINGS[1], 'c', 1), P(RINGS[3], 'c', 1), P(RINGS[3], 'c', -1)]);
-  pane([P(RINGS[3], 'c', -1), P(RINGS[3], 'c', 1), v3(NOSE.hi[0], NOSE.hi[1], NOSE.z), v3(-NOSE.hi[0], NOSE.hi[1], NOSE.z)]);
+  // A single roof pane keeps both the overhead sightline and the seal continuous.
+  pane([P(RINGS[1], 'c', -1), P(RINGS[1], 'c', 1), v3(NOSE.hi[0], NOSE.hi[1], NOSE.z), v3(-NOSE.hi[0], NOSE.hi[1], NOSE.z)]);
   pane([v3(-NOSE.lo[0], NOSE.lo[1], NOSE.z), v3(NOSE.lo[0], NOSE.lo[1], NOSE.z), v3(NOSE.hi[0], NOSE.hi[1], NOSE.z), v3(-NOSE.hi[0], NOSE.hi[1], NOSE.z)]);
-  for (const r of [RINGS[0], RINGS[1], RINGS[3]]) {
-    const forward = r === RINGS[3];
-    strut(P(r, 'c', -1), P(r, 'c', 1), forward ? 0.151 : 0.135, forward ? 0.104 : 0.092);
-  }
+  for (const r of [RINGS[0], RINGS[1]]) strut(P(r, 'c', -1), P(r, 'c', 1), 0.135, 0.092);
   const browL = v3(-NOSE.hi[0], NOSE.hi[1], NOSE.z);
   const browR = v3(NOSE.hi[0], NOSE.hi[1], NOSE.z);
-  strut(browL, browR, 0.121, 0.104);
-  kit.beam('trim', browL.clone().add(v3(0.017, -0.051, 0.074)),
-    browR.clone().add(v3(-0.017, -0.051, 0.074)), 0.015, 0.011, v3(0, 0, 1), 0.003);
+  strut(browL, browR, 0.076, 0.062);
+  kit.beam('trim', browL.clone().add(v3(0.017, -0.033, 0.046)),
+    browR.clone().add(v3(-0.017, -0.033, 0.046)), 0.015, 0.011, v3(0, 0, 1), 0.003);
   strut(v3(-NOSE.lo[0], NOSE.lo[1], NOSE.z), v3(NOSE.lo[0], NOSE.lo[1], NOSE.z), 0.10, 0.085);
   // sensor boss under the windscreen
   kit.cyl('hullDark', 0.05, 0.07, 0.12, 0, NOSE.lo[1] - 0.12, NOSE.z - 0.03, Math.PI / 2, 0, 0, 12);
@@ -729,8 +730,8 @@ export function buildAircraft(renderer, envCube, quality, sunDirection) {
     kit.cyl('black', 0.05, 0.05, 0.02, 0.3, -0.04, 0.36, 0, 0, 0, 20); kit.cyl('lampOff', 0.04, 0.04, 0.006, 0.3, -0.052, 0.36, 0, 0, 0, 20);
     kit.box('red', 0.05, 0.03, 0.12, 0, -0.045, 0.36, 0, 0, 0, 0.01); kit.decal('atlas', 0.09, 0.025, 0, -0.0355, 0.28, atlas.placards.RELEASE, Math.PI / 2, 0, Math.PI);
   });
-  // standby compass hanging from the second hoop, and a folded sun visor
-  kit.box('black', 0.101, 0.034, 0.056, 0, RINGS[3].c[1] - 0.067, RINGS[3].z + 0.03, 0, 0, 0, 0.009);
+  // standby compass clamped to the new brow
+  kit.box('black', 0.101, 0.034, 0.056, 0, NOSE.hi[1] - 0.045, NOSE.z + 0.028, 0, 0, 0, 0.009);
 
   // ---------------------------------------------------------------- pedals (static frames) and controls (dynamic)
   const pedals = [];
@@ -988,7 +989,7 @@ export function buildAircraft(renderer, envCube, quality, sunDirection) {
   // the pedals, grip collars and instrument edges catch the light independently.
   const bounce = new THREE.PointLight(0xf7ca8b, 0, 3.4, 2);
   bounce.position.set(0.68, 0.50, -0.68); body.add(bounce);
-  const skyBounce = new THREE.PointLight(0xe5cdaa, 0.24, 2.7, 2);
+  const skyBounce = new THREE.PointLight(0xb9d3ed, 0.24, 2.7, 2);
   skyBounce.position.set(-0.48, 0.94, -0.36); body.add(skyBounce);
   const glow = new THREE.PointLight(0xffac63, 0.025, 0.72, 2);
   glow.position.set(0, 0.72, -1.24); body.add(glow);
@@ -1030,7 +1031,17 @@ export function buildAircraft(renderer, envCube, quality, sunDirection) {
     pedals[0].rotation.x = s.inYaw * 0.2; pedals[1].rotation.x = -s.inYaw * 0.2;
     // lighting response
     glassMat.uniforms.uSunVis.value = s.sun;
-    bounce.intensity = 0.39 + 2.35 * s.sun * s.cabinSun;
+    // Broad sky and warm reflected light on opposite sides of the cabin.
+    const daylight = THREE.MathUtils.clamp(1 + s.daylight, 0, 1);
+    const ground = 1 / (1 + s.agl / 150);
+    bounce.position.x = THREE.MathUtils.damp(bounce.position.x, 0.72*s.sunX, 4, dt);
+    bounce.position.y = 0.26;
+    bounce.intensity = 0.10 + daylight*(0.23 + (1.22 + ground*1.28)*s.sun*s.cabinSun);
+    skyBounce.position.x = -0.74 * bounce.position.x;
+    skyBounce.position.y = 1.52;
+    skyBounce.intensity = 0.12 + daylight*(0.36 + 0.19*s.sun);
+    glow.intensity = 0.024 + 0.043*(1 - s.sun);
+    glassMat.uniforms.uGlow.value = 0.32 + 0.46*(1 - s.sun);
   }
   function setInside(v) { glassMat.uniforms.uInside.value = v ? 1 : 0; }
   return { root, body, ready, update, setInside, glassMat, mats, built, phaseRef: () => phase };

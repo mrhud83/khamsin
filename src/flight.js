@@ -21,8 +21,38 @@ export class Flight {
     this.pos.set(x, Math.max(168, this.ground(x, z) + 58), z);
     this.quat.setFromEuler(_e.set(0, heading, 0, 'YXZ'));
     this.vel.set(0, 0, -33).applyQuaternion(this.quat); this.rates.set(0, 0, 0);
+    this.charge = this.surge = this.terrainAlert = 0;
+    this.dashHeld = false;
     this.power = 0.45; this.beat = 7; this.sweep = 0; this.onGround = false; this.crashed = false; this.crashT = 0;
     this.pitch = 0; this.roll = 0; this.heading = heading; this.vs = 0; this.speed = 33; this.agl = this.pos.y - this.ground(x, z); this.fwdSpeed = 33; this.hardLanding = 0;
+  }
+  updateSkim(dt, dash) {
+    if (this.crashed || this.onGround) {
+      this.charge = this.surge = this.terrainAlert = 0;
+      this.dashHeld = dash;
+      return;
+    }
+    this.surge = Math.max(0, this.surge - dt / 1.35);
+    // A full reserve survives the climb out. Require a new press to spend it.
+    if (this.charge >= 1 && dash && !this.dashHeld) {
+      this.surge = 1;
+      this.charge = 0;
+    } else if (this.charge < 1 && this.surge === 0) {
+      const skimming = this.agl > 0 && this.agl < 30 && this.fwdSpeed >= 25;
+      this.charge = clamp(this.charge + dt * (skimming ? 0.5 : -0.22), 0, 1);
+    }
+    this.dashHeld = dash;
+    // Predict clearance along actual velocity, including sideslip.
+    this.terrainAlert = Math.max(0, this.terrainAlert - dt);
+    const p = this.pos, v = this.vel;
+    if (this.speed > 12) for (let i = 1; i <= 8; ++i) {
+      const t = i * 0.2;
+      const clearance = p.y + v.y*t - GEAR - this.ground(p.x + v.x*t, p.z + v.z*t);
+      if (clearance < Math.min(4, this.agl - 0.4)) {
+        this.terrainAlert = 0.32;
+        break;
+      }
+    }
   }
   step(dt, inp) {
     if (this.crashed) { this.crashT += dt; this.vel.multiplyScalar(Math.max(0, 1 - 3 * dt)); this.beat += (0 - this.beat) * Math.min(1, dt * 2); return; }
@@ -59,7 +89,7 @@ export class Flight {
     this.sweep += ((boost > 0 ? 0.8 : fast * 0.35) - this.sweep) * Math.min(1, dt * 1.5);
     _a.copy(_u).multiplyScalar(26 * this.power);
     _a.y -= G;
-    _a.addScaledVector(_f, boost * 15);
+    _a.addScaledVector(_f, boost * 15 + this.surge * 32);
     // drag in body axes: slippery nose-on, draggy sideways
     _qi.copy(q).invert(); _vb.copy(this.vel).applyQuaternion(_qi);
     _vb.set(-0.022 * _vb.x * Math.abs(_vb.x) - 0.25 * _vb.x, -0.012 * _vb.y * Math.abs(_vb.y) - 0.1 * _vb.y, -0.0017 * _vb.z * Math.abs(_vb.z) - 0.035 * _vb.z);

@@ -67,7 +67,7 @@ export class Post {
       void main(){
         vec2 c = vUv - 0.5; float r2 = dot(c, c);
         vec2 uv = 0.5 + c*(1.0 + 0.018*r2);
-        vec2 ca = c * (0.0004 + r2*0.0083);
+        vec2 ca = c * min(0.0003 + r2*0.004, 2.4/max(res.x,res.y));
         vec3 col = vec3(texture(t, uv + ca).r, texture(t, uv).g, texture(t, uv - ca*0.78).b);
         vec3 bl = texture(bloom, uv).rgb;
         vec3 halo = texture(halation, uv).rgb;
@@ -84,12 +84,19 @@ export class Post {
         vec2 ghost = core + opticalAxis*0.70;
         float orb = exp(-dot(ghost, ghost)*260.0);
         vec2 ringUv = core - opticalAxis*0.39;
-        float ring = exp(-pow((length(ringUv) - 0.073)*82.0, 2.0));
+        float ringRadius = (length(ringUv) - 0.073)*82.0;
+        float ring = exp(-ringRadius*ringRadius);
+        // A short horizontal streak fades with the actual occluded solar source.
+        float streak = exp(-abs(sd.y)*280.0 - abs(sd.x)*8.5);
+        col += vec3(0.18,0.103,0.044)*flare*streak;
         col += vec3(1.0, 0.81, 0.57) * flare * (0.16/(1.0 + 54.0*dot(sd, sd)));
         col += vec3(1.0, 0.74, 0.48) * flare * (0.037*orb + 0.017*ring);
         col *= exposure;
         col *= 1.0 - 0.24*smoothstep(0.12, 0.85, r2*2.0);
-        col = film(col);
+        // Compress highlights together to preserve gold in the sky and bright stone.
+        float peak = max(col.r,max(col.g,col.b));
+        float shoulderMix = 0.39*smoothstep(0.65,3.7,peak);
+        col = mix(film(col), col*(film(vec3(peak)).r/max(peak,0.0001)), shoulderMix);
         float l0 = dot(col, vec3(0.2126, 0.7152, 0.0722));
         // A longer toe gives the cabin weight while the sunlit haze retains a soft shoulder.
         float shadowContrast = mix(0.70, 1.0, smoothstep(0.004, 0.34, l0));
@@ -98,7 +105,7 @@ export class Post {
         float shoulder = smoothstep(0.55, 0.96, l0);
         col = mix(col, vec3(l0), 0.11 + shoulder*0.25);
         col *= mix(vec3(1.01, 0.99, 0.95), vec3(1.03, 1.0, 0.93), smoothstep(0.07, 0.63, l0));
-        col = pow(col, vec3(1.0/2.2));
+        col = pow(max(col,vec3(0.0)), vec3(1.0/2.2));
         float lum = dot(col, vec3(0.3, 0.59, 0.11));
         col += (h(gl_FragCoord.xy) - 0.5)*0.0035*(1.0 - 0.7*lum);
         o = vec4(col, 1.0);
@@ -114,10 +121,10 @@ export class Post {
     this.resolve.uniforms.px.value.set(1 / w, 1 / h);
     this.chain = []; this.ups = [];
     let cw = w, chh = h;
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < (this.q.msaa <= 2 ? 5 : 6); i++) {
       cw = Math.max(2, cw >> 1); chh = Math.max(2, chh >> 1);
       this.chain.push(new THREE.WebGLRenderTarget(cw, chh, opt));
-      this.ups.push(new THREE.WebGLRenderTarget(cw, chh, opt));
+      if (i > 0) this.ups.push(new THREE.WebGLRenderTarget(this.chain[i-1].width, this.chain[i-1].height, opt));
     }
     this.final.uniforms.res.value.set(w, h);
   }

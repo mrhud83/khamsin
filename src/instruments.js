@@ -126,6 +126,12 @@ export class Mfd {
     const k = 0.03; g.translate(-s.x * k, -s.z * k); g.lineWidth = 1;
     g.strokeStyle = am;
     for (const [x, z, hx, hz] of Mfd.solids) g.strokeRect((x - hx) * k, (z - hz) * k, hx * 2 * k, hz * 2 * k);
+    // Heading-up traffic, limited to the outer 2.67 km ring.
+    g.fillStyle = '#ff6745';
+    for (const e of s.raiders) {
+      if (e.state !== 'fly' || Math.hypot(e.pos.x-s.x, e.pos.z-s.z)*k > 80) continue;
+      g.beginPath(); g.arc(e.pos.x*k, e.pos.z*k, 4, 0, Math.PI*2); g.fill();
+    }
     g.restore();
     g.fillStyle = '#0a0603'; g.fillRect(232, 0, 152, H);
     g.strokeStyle = dim; g.beginPath(); g.moveTo(232, 0); g.lineTo(232, H); g.stroke();
@@ -139,8 +145,9 @@ export class Mfd {
     g.fillText('AGL ' + String(Math.round(s.agl)).padStart(4, ' '), 244, 78);
     g.fillText('IAS ' + String(Math.round(s.speed)).padStart(4, ' '), 244, 104);
     g.fillText('BEAT ' + s.beat.toFixed(1), 244, 130);
-    g.fillStyle = s.agl < 40 && s.speed > 8 ? '#ff5a3a' : dim;
-    g.fillText(s.agl < 40 && s.speed > 8 ? 'TERRAIN' : 'TERRAIN', 244, 164);
+    g.fillStyle = s.terrainAlert ? '#ff5a3a' : s.charge || s.surge ? '#99f4cd' : dim;
+    g.fillText(s.terrainAlert ? 'PULL UP' : s.surge ? 'SURGE' : s.charge >= 1 ? 'DASH READY' :
+      s.charge ? 'SKIM ' + Math.floor(s.charge * 100) + '%' : 'TERRAIN', 244, 164);
     g.fillStyle = s.assist ? am : dim; g.fillText('STAB ' + (s.assist ? 'ON' : 'OFF'), 244, 190);
     // heading tape
     g.fillStyle = am; g.font = '11px "Courier New", monospace'; g.textAlign = 'center';

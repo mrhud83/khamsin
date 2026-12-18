@@ -93,8 +93,9 @@ vec3 applyFog(vec3 col, vec3 wp){
     float scatterAngle = smoothstep(0.70, 0.94, mu);
     vec2 bank = terraceDust(dir, min(dist, 2700.0))*uDust*scatterAngle*smoothstep(28.0, 110.0, dist);
     float transmission = exp(-bank.x);
-    vec3 unlitDust = dustLight*0.45;
-    vec3 sunlitDust = uSunColor*(0.21 + 0.44*pow(mu, 20.0));
+    // Sky-lit shadow bands stay cooler than the light piercing the terraces.
+    vec3 unlitDust = dustLight*vec3(0.26,0.34,0.46);
+    vec3 sunlitDust = uSunColor*(0.19 + 0.54*pow(mu, 30.0));
     vec3 layered = mix(unlitDust, sunlitDust, bank.y / max(bank.x, 0.001));
     hazed = hazed*transmission + layered*(1.0 - transmission);
   }
@@ -174,8 +175,8 @@ float heightAO(vec3 P, vec3 N){
 const TERRACE_FOG = /* glsl */`
 vec2 terraceDust(vec3 direction, float distanceToSurface) {
   vec2 density = vec2(0.0);
-  float stepSize = distanceToSurface / 7.0;
-  for (int i = 0; i < 7; i++) {
+  float stepSize = distanceToSurface / float(FOG_STEPS);
+  for (int i = 0; i < FOG_STEPS; i++) {
     vec3 p = cameraPosition + direction*(float(i) + 0.5)*stepSize;
     float enclosure = 1.0 - smoothstep(840.0, 1630.0, length((p.xz + vec2(0.0, 75.0))*vec2(1.0, 0.89)));
     if (enclosure <= 0.0) continue;
@@ -500,7 +501,21 @@ void main(){
   float sh = citadelShadow(vW, Ng) * craftShadow(vW);
   vec3 fill = mix(vec3(0.48, 0.448, 0.383), vec3(0.62, 0.71, 0.82), max(uDaylight, 0.0));
   fill = mix(fill, vec3(0.19, 0.22, 0.29), max(-uDaylight, 0.0));
-  vec3 amb = A * fill * 0.50 + B * uSunColor * 0.47;
+  // Estimate a sunlit patch of paving outside the wall. The height and
+  // shadow atlases respond to changing sun angles, even in deep shade.
+  vec3 amb = A * fill * vec3(0.40,0.49,0.61) + B * uSunColor * 0.45;
+  if (dist < 850.0 && abs(Ng.y) < 0.75 && uSunDir.y > 0.0) {
+    vec2 foot = vW.xz + Ng.xz * 12.0;
+    float level = hmAt(foot);
+    float gap = vW.y - level;
+    vec3 samplePos = vec3(foot.x,level+1.5,foot.y);
+    vec3 stLight = (uShFarM*vec4(samplePos,1.0)).xyz;
+    float lit = smoothstep(stLight.z-0.0016,stLight.z+0.0004,texture(uShFar,stLight.xy).r);
+    float falloff = smoothstep(-1.0,2.0,gap)*(1.0-smoothstep(5.0,55.0,gap));
+    float facing = clamp(0.48 - 0.47*N.y,0.0,1.0);
+    amb += vec3(0.23,0.133,0.064)*uSunColor*lit*falloff*facing
+      *(1.0-smoothstep(480.0,850.0,dist))*mix(0.38,1.0,open);
+  }
   // a little directionality for the sky term so relief reads in shade
   vec3 skyDirection = normalize(Ng*0.34 + vec3(-0.46, 0.82, 0.18));
   float brokenShade = 1.0 - quarryStone*(joint*0.45 + spall*0.16 + cavities*0.22)*jn*(1.0 - sandAmt*0.7);
@@ -595,7 +610,7 @@ export async function buildWorld(renderer, quality, progress) {
   };
 
   const terrainMat = new THREE.ShaderMaterial({
-    glslVersion: THREE.GLSL3, vertexShader: VERT, fragmentShader: TERRAIN_FRAG,
+    defines: { FOG_STEPS: quality.msaa <= 2 ? 6 : 12 }, glslVersion: THREE.GLSL3, vertexShader: VERT, fragmentShader: TERRAIN_FRAG,
     uniforms: { ...shared, uLM: { value: land.lTex }, uRelief: { value: land.reliefTex }, uTN: { value: land.nTex }, uTerrainHalf: { value: land.half },
       uSandC: { value: T.Ground054_c }, uSandN: { value: T.Ground054_n }, uRippleN: { value: T.Ground080_n },
       uRockC: { value: T.Rock051_c }, uRockN: { value: T.Rock051_n }, uRock2C: { value: T.Rock030_c },
@@ -609,7 +624,7 @@ export async function buildWorld(renderer, quality, progress) {
   skirt.position.y = 2; skirt.frustumCulled = false; scene.add(skirt);
 
   const citadelMat = new THREE.ShaderMaterial({
-    glslVersion: THREE.GLSL3, vertexShader: CIT_VERT, fragmentShader: CITADEL_FRAG, side: THREE.DoubleSide,
+    defines: { FOG_STEPS: quality.msaa <= 2 ? 6 : 12 }, glslVersion: THREE.GLSL3, vertexShader: CIT_VERT, fragmentShader: CITADEL_FRAG, side: THREE.DoubleSide,
     uniforms: { ...shared, uConC: { value: T.Concrete012_c }, uConN: { value: T.Concrete012_n }, uConM: { value: T.Concrete036_c }, uSandC: { value: T.Ground054_c }, uStoneC: { value: T.canyon_sandstone_c }, uStoneN: { value: T.canyon_sandstone_n }, uAScale: { value: cit.aScale } },
   });
   for (const cg of cit.chunks) scene.add(new THREE.Mesh(cg, citadelMat));

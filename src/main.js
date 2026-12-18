@@ -12,8 +12,8 @@ const $ = (id) => document.getElementById(id);
 const canvas = $('c');
 const coarse = matchMedia('(pointer: coarse)').matches;
 const quality = coarse
-  ? { aniso: 4, terrainN: 384, shadowRes: 2048, nearShadowHalf: 220, msaa: 2, maxDpr: 1.25, wingGhosts: 5, acShadow: 1024 }
-  : { aniso: 8, terrainN: 720, shadowRes: 4096, nearShadowHalf: 260, msaa: 4, maxDpr: 1.5, wingGhosts: 9, acShadow: 2048 };
+  ? { aniso: 4, terrainN: 384, shadowRes: 2048, nearShadowHalf: 220, msaa: 2, maxDpr: 1.25, wingGhosts: 2, acShadow: 1024 }
+  : { aniso: 8, terrainN: 720, shadowRes: 4096, nearShadowHalf: 260, msaa: 4, maxDpr: 1.5, wingGhosts: 3, acShadow: 2048 };
 const debug = location.hash === '#debug';
 
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
@@ -25,7 +25,10 @@ const camW = new THREE.PerspectiveCamera(62, 1, 2, 160000);
 const camC = new THREE.PerspectiveCamera(62, 1, 0.035, 80);
 let resScale = 1;
 function size() {
-  const dpr = Math.min(devicePixelRatio || 1, quality.maxDpr) * resScale;
+  // Bound half-float multisample storage even on large Retina displays.
+  const pixelBudget = coarse ? 1450000 : 3600000;
+  const dpr = Math.min(devicePixelRatio || 1, quality.maxDpr,
+    Math.sqrt(pixelBudget / Math.max(1, innerWidth * innerHeight))) * resScale;
   const w = Math.max(2, Math.round(innerWidth * dpr)), h = Math.max(2, Math.round(innerHeight * dpr));
   if (canvas.width !== w || canvas.height !== h || post.w !== w || post.h !== h) {
     renderer.setSize(w, h, false);
@@ -150,6 +153,7 @@ function readInput(dt) {
     r += dz(gp.axes[0] || 0); p += dz(gp.axes[1] || 0); y -= dz(gp.axes[2] || 0);
     l += (gp.buttons[7] ? gp.buttons[7].value : 0) - (gp.buttons[6] ? gp.buttons[6].value : 0); b = Math.max(b, gp.buttons[0] && gp.buttons[0].pressed ? 1 : 0);
   }
+  inp.dash = b > 0;
   fire.mg = !!(keys.KeyJ || keys.Enter || fire.mouseMg || fire.btnMg || (gp && gp.buttons[5] && gp.buttons[5].pressed) || (gp && gp.buttons[2] && gp.buttons[2].pressed));
   fire.cannon = !!(keys.KeyK || fire.mouseCannon || fire.btnCannon || (gp && gp.buttons[4] && gp.buttons[4].pressed) || (gp && gp.buttons[1] && gp.buttons[1].pressed));
   const cl = (v) => Math.max(-1, Math.min(1, v));
@@ -164,7 +168,7 @@ let chaseDist = 26;
 const chaseYaw = { v: 0 };
 const headOff = new THREE.Vector3(), headVel = new THREE.Vector3();
 let time = 0, cabinSun = 1, sunVis = 1;
-const cockpitLook = -0.242;
+const cockpitLook = -0.14;
 const tmpV = new THREE.Vector3(), tmpV2 = new THREE.Vector3(), tmpQ = new THREE.Quaternion(), tmpE = new THREE.Euler();
 
 function restartMission() {
@@ -307,6 +311,8 @@ let deathView = false;
 function simulate(dt) {
   readInput(dt);
   if (combat.downed && !combat.dead) { combat.downT = (combat.downT || 0) + dt; combat.downInput(inp, combat.downT); flight.assist = false; }
+  if (!combat.downed && !combat.dead) flight.updateSkim(dt, inp.dash);
+  else flight.surge = 0;
   acc += dt; const h = 1 / 120; let n = 0;
   const prevGround = flight.onGround, prevCrash = flight.crashed;
   while (acc >= h && n < 8) { flight.step(h, inp); acc -= h; n++; }
@@ -335,10 +341,10 @@ function placeCameras(dt) {
     // Narrow displays see more of the overhead canopy. Re-aim that wider vertical
     // field over the nose while retaining the pilot's look and the aircraft's attitude.
     const portraitFraming = 1 - THREE.MathUtils.smoothstep(camC.aspect, 0.53, 1.05);
-    const pitch = look.pitch - 0.155 * portraitFraming;
+    const pitch = look.pitch - 0.07 * portraitFraming;
     tmpE.set(pitch, look.yaw, flight.rates.z * -0.02, 'YXZ'); tmpQ.setFromEuler(tmpE);
     camC.quaternion.copy(flight.quat).multiply(tmpQ);
-    const landscapeFov = 58 + Math.min(7, sp * 0.045);
+    const landscapeFov = 58 + flight.surge * 3 + Math.min(7, sp * 0.045);
     // Keep the handgrips in frame on portrait screens without expanding the landscape view.
     const portraitFov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(26)) / camC.aspect));
     camC.fov = Math.max(landscapeFov, Math.min(90, portraitFov));
@@ -378,7 +384,7 @@ function render(dt) {
   sunLight.target.position.copy(flight.pos); sunLight.position.copy(flight.pos).addScaledVector(world.sunDirection, 30); sunLight.target.updateMatrixWorld();
   // sun through the canopy onto the cabin floor: strongest when the sun is high in the pilot's sky
   tmpV.copy(world.sunDirection).applyQuaternion(tmpQ.copy(flight.quat).invert()); cabinSun = Math.max(0.25, tmpV.y + 0.4);
-  Object.assign(state, { speed: flight.speed, alt: flight.pos.y, agl: flight.agl, vs: flight.vs, beat: flight.beat, power: flight.power, pitch: flight.pitch, roll: flight.roll, heading: flight.heading, headingDeg: -flight.heading * 180 / Math.PI, x: flight.pos.x, z: flight.pos.z, sweep: flight.sweep, fwd: Math.min(1, flight.fwdSpeed / 60), inPitch: inp.pitch, inRoll: inp.roll, inYaw: inp.yaw, inLift: inp.lift, sun: sunVis, cabinSun, assist: flight.assist, crashed: flight.crashed });
+  Object.assign(state, { speed: flight.speed, alt: flight.pos.y, agl: flight.agl, vs: flight.vs, beat: flight.beat, power: flight.power, pitch: flight.pitch, roll: flight.roll, heading: flight.heading, headingDeg: -flight.heading * 180 / Math.PI, x: flight.pos.x, z: flight.pos.z, sweep: flight.sweep, fwd: Math.min(1, flight.fwdSpeed / 60), inPitch: inp.pitch, inRoll: inp.roll, inYaw: inp.yaw, inLift: inp.lift, sun: sunVis, cabinSun, sunX: tmpV.x, raiders: combat.raiders.list, terrainAlert: flight.terrainAlert, charge: flight.charge, surge: flight.surge, daylight: world.shared.uDaylight.value, assist: flight.assist, crashed: flight.crashed });
   craft.update(dt, state);
   craft.setInside(view === 'cockpit');
   acScene.environmentIntensity = view === 'cockpit' ? 0.48 : 0.87;
@@ -393,7 +399,7 @@ function render(dt) {
   const fu = post.final.uniforms; fu.sunUv.value.set(tmpV.x * 0.5 + 0.5, tmpV.y * 0.5 + 0.5);
   const edge = Math.max(Math.abs(tmpV.x), Math.abs(tmpV.y));
   const onScreen = tmpV.z < 1 && world.sunDirection.y > 0 ? 1 - THREE.MathUtils.smoothstep(edge, 0.93, 1.16) : 0;
-  fu.sunVis.value = onScreen;
+  fu.sunVis.value = onScreen * sunVis;
   // exposure: the pilot's eye opens up slightly in shade
   const expT = daylightExposure(sunVis) * 2 ** exposureEV;
   post.exposure += (expT - post.exposure) * Math.min(1, dt * (expT < post.exposure ? 2.5 : 1.0));
@@ -426,7 +432,7 @@ function frame(now) {
   render(dt);
   // hold frame rate by scaling resolution
   frameAvg += (raw - frameAvg) * 0.05; scaleT += dt;
-  if (scaleT > 2.5 && !debug) { scaleT = 0; const old = resScale; if (frameAvg > 24 && resScale > 0.55) resScale = Math.max(0.55, resScale * 0.86); else if (frameAvg < 15 && resScale < 1) resScale = Math.min(1, resScale * 1.1); if (old !== resScale) needsResize = true; }
+  if (scaleT > 2.5 && !debug) { scaleT = 0; const old = resScale; if (frameAvg > 24 && resScale > 0.55) resScale = Math.max(0.55, resScale * 0.86); else if (frameAvg < 18 && resScale < 1) resScale = Math.min(1, resScale * 1.1); if (old !== resScale) needsResize = true; }
 }
 
 // debug hooks used by the headless frame checks

@@ -388,6 +388,22 @@ export class Combat {
     const sx = (v) => (v.x * 0.5 + 0.5) * W, sy = (v) => (-v.y * 0.5 + 0.5) * H;
     const v = this._v;
     if (!this.dead && !this.downed) {
+      // The cue stays clear of the targeting diamond and is included in recordings.
+      if (fl.charge > 0 || fl.surge > 0 || fl.terrainAlert > 0) {
+        g.save();
+        g.translate(W/2, H*0.23);
+        g.textAlign = 'center'; g.font = '600 11px system-ui';
+        g.shadowColor = '#160e07'; g.shadowBlur = 4;
+        g.fillStyle = fl.terrainAlert ? '#ffad70' : '#d3fff1';
+        const cue = fl.terrainAlert ? 'PULL UP' : fl.surge ? 'SURGE' :
+          fl.charge >= 1 ? (this.coarse ? 'DASH READY' : 'SHIFT READY') : 'SKIM';
+        g.fillText(cue, 0, 0);
+        if (!fl.terrainAlert) {
+          g.fillRect(-35, 5, 70*(fl.surge || fl.charge), 2);
+          g.globalAlpha = 0.36; g.fillRect(-35, 5, 70, 2);
+        }
+        g.restore();
+      }
       // gunsight at the guns' convergence, wherever the pilot is looking
       const eye = this._e.copy(EYE_LOCAL).applyQuaternion(fl.quat).add(fl.pos);
       const fwd = this._f.set(0, 0, -1).applyQuaternion(fl.quat);
