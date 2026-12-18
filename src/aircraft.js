@@ -351,7 +351,7 @@ function glassMaterial(envCube, dirt, sunDirection) {
         float speck = smoothstep(0.42, 0.91, d1.b)*0.07;
         float toSun = max(dot(-V, uSunDir), 0.0);
         vec3 dustCol = vec3(0.75, 0.67, 0.54);
-        float glare = uSunVis*(0.16*pow(toSun, 4.0) + 1.9*pow(toSun, 46.0) + 8.5*pow(toSun, 350.0));
+        float glare = uSunVis*(0.05*pow(toSun, 8.0) + 0.58*pow(toSun, 88.0) + 4.1*pow(toSun, 510.0));
         // Laminated edge absorption and a second, softer internal reflection.
         float wedge = (1.0-ndv)*0.031;
         vec2 echo = dial + vec2(wedge, 0.012);

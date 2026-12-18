@@ -101,7 +101,7 @@ export class Post {
         // A short horizontal streak fades with the actual occluded solar source.
         float streak = exp(-abs(sd.y)*280.0 - abs(sd.x)*8.5);
         col += vec3(0.18,0.103,0.044)*flare*streak;
-        col += vec3(1.0, 0.81, 0.57) * flare * (0.16/(1.0 + 54.0*dot(sd, sd)));
+        col += vec3(1.0, 0.81, 0.57) * flare * (0.075/(1.0 + 100.0*dot(sd, sd)));
         col += vec3(1.0, 0.74, 0.48) * flare * (0.037*orb + 0.017*ring);
         col *= exposure;
         col *= 1.0 - 0.24*smoothstep(0.12, 0.85, r2*2.0);

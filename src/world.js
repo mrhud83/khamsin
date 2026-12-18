@@ -70,7 +70,7 @@ vec3 fogColor(vec3 d){
   ambient = mix(ambient, vec3(0.67, 0.70, 0.71), max(uDaylight, 0.0));
   ambient = mix(ambient, vec3(0.091, 0.089, 0.105), max(-uDaylight, 0.0));
   ambient = mix(ambient,vec3(0.32,0.367,0.43),0.65*(1.0-abs(uDaylight)));
-  return ambient + vec3(0.69,0.52,0.33)*pow(mu, 13.0)*(1.0-abs(uDaylight)*0.78);
+  return ambient + vec3(0.33,0.245,0.15)*pow(mu, 28.0)*(1.0-abs(uDaylight)*0.78);
 }
 float windDust(vec3 p){
   // Broad sheets of grit drift along the basin. Wind stretches the density
@@ -117,40 +117,28 @@ vec3 applyFog(vec3 col, vec3 wp){
   #ifdef TERRACE_FOG
   vec3 volume = uDust > 0.0 ? airAt(dist) : vec3(0.0);
   #endif
-  float dustRate = 0.0;
-  if (uDust > 0.0 && dist > 18.0 && dist < 14000.0) {
+  // The last atlas plane ends at 64 * 8^2 metres. Beyond it, only
+  // large-scale atmospheric haze accumulates, never another copy of the dust.
+  float pathLength = min(dist,4096.0);
+  float dust = 0.0;
+  if (uDust > 0.0 && dist > 18.0) {
     #ifdef TERRACE_FOG
-    dustRate = volume.r;
+    float density = volume.r;
     #else
-    dustRate = (windDust(cameraPosition + ray*0.21)
-      + windDust(cameraPosition + ray*0.54)
-      + windDust(cameraPosition + ray*0.86)) / 3.0;
+    vec3 segment = dir*pathLength;
+    float density = (windDust(cameraPosition + segment*0.21)
+      + windDust(cameraPosition + segment*0.54)
+      + windDust(cameraPosition + segment*0.86)) / 3.0;
     #endif
-    dustRate *= smoothstep(18.0, 90.0, dist) * (1.0 - smoothstep(9500.0, 14000.0, dist));
+    dust = pathLength * 0.000132 * smoothstep(18.0,90.0,dist) * density * uDust;
   }
-  // Near-ground dust can hang in the basin while the high escarpments sit in clearer air.
-  float aboveBasin = smoothstep(240.0, 1060.0, wp.y) * smoothstep(2600.0, 6600.0, dist);
-  float dust = dist * mix(1.2e-4, 6.1e-4, smoothstep(340.0, 2560.0, dist))
-    * dustRate * uDust * (1.0 - 0.61*aboveBasin);
+  // Use one forward lobe. A backlit bank should not amplify its own radiance.
   float mu = max(dot(dir, uSunDir), 0.0);
-  float forwardGlow = pow(mu, 13.0);
-  vec3 dustLight = (fogColor(dir)*0.69 + vec3(0.245, 0.160, 0.083) * (1.0 + uDaylight*0.80)) * (1.0 + forwardGlow);
-  // Sun-facing dust is luminous, with darker cross-lit drifts.
-  float glancing = pow(mu, 15.0)*(1.0-abs(uDaylight));
-  dustLight = mix(dustLight,vec3(0.31,0.34,0.38),0.30*(1.0-mu)*(1.0-abs(uDaylight)));
-  dustLight += uSunColor*glancing*0.18;
-  #ifdef MOUNTAIN_AIR
-  // Thin the bright veil above the valley, keeping the storm front at full density.
-  float ridgeAir = smoothstep(85.0, 590.0, wp.y) * smoothstep(1100.0, 4200.0, dist);
-  haze *= 1.0 - 0.44*ridgeAir;
-  dust *= 1.0 - 0.50*ridgeAir;
-  #endif
+  vec3 airLight = fogColor(dir);
+  vec3 dustLight = airLight*vec3(0.88,0.78,0.66) + uSunColor*(0.018+0.043*pow(mu,65.0));
   dust += airborneSand(dir,dist);
   float total = haze + dust;
-  vec3 scatter = mix(fogColor(dir), dustLight, dust/max(total, 1e-4));
-  #ifdef MOUNTAIN_AIR
-  scatter *= 1.0 - ridgeAir*(0.16 + 0.32*forwardGlow);
-  #endif
+  vec3 scatter = mix(airLight, dustLight, dust/max(total, 1e-4));
   float transmittance = exp(-total);
   vec3 hazed = col*transmittance + scatter*(1.0 - transmittance);
   #ifdef TERRACE_FOG
@@ -160,7 +148,7 @@ vec3 applyFog(vec3 col, vec3 wp){
     float transmission = exp(-bank.x);
     // Sky-lit shadow bands stay cooler than the light piercing the terraces.
     vec3 unlitDust = dustLight*vec3(0.26,0.34,0.46);
-    vec3 sunlitDust = uSunColor*(0.19 + 0.54*pow(mu, 30.0));
+    vec3 sunlitDust = uSunColor*(0.085 + 0.20*pow(mu, 56.0));
     vec3 layered = mix(unlitDust, sunlitDust, bank.y / max(bank.x, 0.001));
     hazed = hazed*transmission + layered*(1.0 - transmission);
   }
@@ -370,7 +358,6 @@ ${BOOM}
 uniform sampler2D uTN; uniform sampler2D uLM, uRelief, uSandC, uSandN, uRippleN, uRockC, uRockN, uRock2C, uCliffC, uCliffN;
 uniform float uTerrainHalf;
 #define TERRACE_FOG
-#define MOUNTAIN_AIR
 ${ATMO}${SHADOW}${TRI}
 void main(){
   vec2 tuv = vW.xz/(uTerrainHalf*2.0) + 0.5;
@@ -406,10 +393,14 @@ void main(){
     float grain = textureLod(uRockC,bed,3.0).g;
     vec3 rock = vec3(0.37,0.308,0.231)*(0.71+grain*0.66)*(1.12-0.34*relief.g);
     float channel = smoothstep(0.52,0.84,relief.g)*highRock*(1.0-vRelief);
-    rock *= 1.0-0.26*channel;
+    rock *= (1.0-0.26*channel) * mix(1.0,0.80+0.45*smoothstep(0.14,0.52,grain),highRock);
     vec3 sand = textureLod(uSandC,vW.xz/320.0,5.0).rgb*vec3(1.12,1.03,0.93);
-    vec3 direct = uSunColor*max(0.0,dot(Ng,uSunDir))*mix(relief.r,1.0,vRelief)*cloudTransmission(vW);
-    farColor = mix(sand,rock,stone)*ridgeTint*(direct+ambient(Ng,lm.g*(1.0-0.25*channel),vec3(0.67,0.525,0.34)));
+    // Resolve broken strata in silhouette shadows with a broad rock normal.
+    vec2 facets = textureLod(uRockN,bed,3.0).xy*2.0-1.0;
+    vec3 face = normalize(Ng + vec3(facets.x,facets.y,-facets.x)*highRock*0.42);
+    float facing = max(0.0,dot(face,uSunDir))*smoothstep(-0.16,0.15,dot(Ng,uSunDir));
+    vec3 direct = uSunColor*facing*mix(relief.r,1.0,vRelief)*cloudTransmission(vW);
+    farColor = mix(sand,rock,stone)*ridgeTint*(direct+ambient(face,lm.g*(1.0-0.25*channel),vec3(0.67,0.525,0.34)));
     if(dist>=3000.0){ outColor=vec4(applyFog(farColor,vW),1.0); return; }
   }
   vec3 w = triW(Ng);
@@ -911,7 +902,7 @@ export async function buildWorld(renderer, quality, progress) {
     // Rotate through a distant, faded-out reset to avoid a visible jump.
     const phase = (time*(storm ? 0.013 : 0.008) + (storm ? 0.49 : 0.36)) % 1;
     const fade = THREE.MathUtils.smoothstep(Math.min(phase,1-phase),0,0.13);
-    f.set((phase-0.5)*6400-460, storm ? 820 : 370, (storm ? 0.0055 : 0.00155)*strength*fade);
+    f.set((phase-0.5)*6400-460, storm ? 820 : 370, (storm ? 0.0055 : 0.00065)*strength*fade);
     const a = (p.x*0.96-p.z*0.28-f.x)/f.y;
     const grit = Math.min(1, 0.75*Math.max(0,1-a*a)*f.z*240*(1-THREE.MathUtils.smoothstep(p.y,110,500)));
     const cover = shared.uCover.value = mode ? (storm ? 0.54 : 0.31) : 0;
