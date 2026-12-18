@@ -54,7 +54,7 @@ body.touch .keys{display:none}
 #scene-toggle{display:grid;place-items:center;width:32px;height:32px;padding:0;border-radius:50%;border:1px solid rgba(238,212,165,.32);background:rgba(20,16,12,.55);color:rgba(244,232,209,.85);cursor:pointer;transition:background .2s,transform .3s}
 #scene-toggle:hover{background:rgba(32,26,20,.85)}
 #scene-toggle[aria-expanded="true"]{border-color:#caab75;transform:rotate(60deg)}
-#scene-reset,#restart,#scene-panel select{border:1px solid rgba(238,212,165,.38);background:#211c16;color:inherit;font:inherit;border-radius:5px}
+#scene-reset,#restart,#recBtn,#recSave,#scene-panel select{border:1px solid rgba(238,212,165,.38);background:#211c16;color:inherit;font:inherit;border-radius:5px}
 #scene-panel{box-sizing:border-box;width:min(17rem,calc(100vw - 1.4rem));max-height:calc(100dvh - 4.5rem);overflow:auto;overscroll-behavior:contain;touch-action:pan-y;padding:.9rem 1rem;background:rgba(23,19,15,.96);border:1px solid rgba(238,212,165,.30);border-radius:5px;box-shadow:0 12px 32px rgba(0,0,0,.25);color-scheme:dark}
 #scene-panel select{display:block;width:100%;height:38px;padding:0 .5rem;margin:.35rem 0 .75rem;cursor:pointer}
 .scene-select,.scene-readout{font-weight:550}
@@ -62,7 +62,7 @@ body.touch .keys{display:none}
 .scene-readout output{color:#dab682;font-variant-numeric:tabular-nums;font-weight:400}
 #scene-panel input[type=range]{display:block;width:100%;margin:0 0 .55rem;height:32px;accent-color:#d6ac6c;cursor:pointer;touch-action:pan-y}
 .scene-row{display:flex;gap:.5rem;margin-top:.2rem}
-#scene-reset,#restart{flex:1;height:36px;padding:0 .5rem;cursor:pointer}
+#scene-reset,#restart,#recBtn,#recSave{flex:1;height:36px;padding:0 .5rem;cursor:pointer}
 #restart{border-color:rgba(255,140,100,.45)}
 .help{margin-top:.8rem;font-size:.74rem;color:#c8bca4;line-height:1.5}
 .help summary{cursor:pointer;font-weight:550;color:#f4e8d1}
@@ -79,3 +79,12 @@ body.scene-open #fire,body.scene-open #status,body.over #fire,body.over #touchui
 body.touch #btns{position:fixed;right:calc(max(1.2rem,env(safe-area-inset-right)) + 96px);bottom:max(1.4rem,env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:8px}
 body.touch #btns button{width:54px;height:40px;border-radius:9px;border:1px solid rgba(246,236,214,.38);background:rgba(20,15,10,.32);color:#f6ecd6;font:inherit;font-size:.62rem;letter-spacing:.1em;text-transform:uppercase;touch-action:none}
 @media (max-width:640px){#hp{width:88px}}
+.scene-rec{margin:.1rem 0 .85rem;padding-bottom:.75rem;border-bottom:1px solid rgba(238,212,165,.18)}
+.scene-rec p{margin:.3rem 0 .5rem;font-size:.72rem;line-height:1.45;color:#c8bca4}
+.scene-rec p#recNote{margin:.45rem 0 0;color:#f4e8d1}.scene-rec p#recNote:empty{display:none}
+#recBtn::before{content:"";display:inline-block;width:8px;height:8px;margin-right:.45rem;border-radius:50%;background:#e5372b;vertical-align:1px}
+#recBtn:disabled{opacity:.45;cursor:default}
+#recdot{display:none;position:fixed;z-index:4;left:50%;transform:translateX(-50%);top:max(.7rem,env(safe-area-inset-top));align-items:center;gap:8px;padding:7px 12px;border:0;border-radius:999px;background:rgba(0,0,0,.5);color:#fff;font:600 11px/1 system-ui,sans-serif;letter-spacing:.08em;cursor:pointer}
+#recdot i{width:9px;height:9px;border-radius:50%;background:#e5372b;animation:recblink 1.2s steps(2) infinite}
+body.rec #recdot{display:inline-flex}
+@keyframes recblink{50%{opacity:.25}}

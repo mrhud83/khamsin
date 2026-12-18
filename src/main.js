@@ -4,6 +4,7 @@ import { buildAircraft, EYE_LOCAL } from './aircraft.js';
 import { Mfd } from './instruments.js';
 import { Flight } from './flight.js';
 import { Sound } from './audio.js';
+import { Recorder } from './recorder.js';
 import { Post, daylightExposure } from './post.js';
 import { Combat } from './combat.js';
 
@@ -50,12 +51,13 @@ const exteriorShots = {
 };
 let view = 'chase', started = false, paused = false;
 const fire = { mg: false, cannon: false, mouseMg: false, mouseCannon: false, btnMg: false, btnCannon: false };
-let combat = null;
+let combat = null, recorder = null;
 let exposureEV = 0;
 const touch = { l: null, r: null, lx: 0, ly: 0, rx: 0, ry: 0, up: 0, down: 0, boost: 0 };
 addEventListener('keydown', (e) => {
   if (e.repeat || !started) return;
   if (e.code === 'KeyG') { toggleScene(); return; }
+  if (e.code === 'KeyP') { recorder && recorder.toggle(); return; }
   if (e.code === 'Escape' && !$('scene-panel').hidden) { toggleScene(false); return; }
   if (e.target instanceof Node && $('scene-panel').contains(e.target)) return;
   keys[e.code] = true;
@@ -227,6 +229,21 @@ async function init() {
   bindFireButtons();
   $('again').addEventListener('click', restartMission);
   $('restart').addEventListener('click', () => { toggleScene(false); restartMission(); });
+  recorder = new Recorder({
+    canvas, hud: hudc, sound, combat,
+    note: (t) => { $('recNote').textContent = t; },
+    onChange: (on, saved) => {
+      document.body.classList.toggle('rec', on);
+      $('recBtn').textContent = on ? 'Stop and save' : 'Record video';
+      if (saved) $('recSave').hidden = false;
+    },
+  });
+  if (!recorder.ok) { $('recBtn').disabled = true; $('recBtn').textContent = 'Recording not supported'; }
+  // Record closes the menu and films from the next frame; pressing it while filming stops and saves
+  $('recBtn').addEventListener('click', () => { if (recorder.on) { recorder.stop(); return; } toggleScene(false); recorder.start(); });
+  $('recSave').addEventListener('click', () => recorder.save());
+  $('recdot').addEventListener('click', () => recorder.stop());
+  window.__rec = recorder;
   renderer.compile(acScene, camC); renderer.compile(world.scene, camW); renderer.compile(combat.raiders.scene, camW); renderer.compile(combat.fx.scene, camW);
   window.__combat = combat; window.__camW = camW;
   bar.style.width = '100%';
@@ -388,6 +405,7 @@ function render(dt) {
   else { renderer.render(acScene, camC); renderer.render(combat.fx.scene, camW); }
   post.render();
   drawHud();
+  if (recorder) recorder.frame();
 }
 const hudc = $('hudc'), hudg = hudc.getContext('2d');
 function drawHud() {

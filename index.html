@@ -77,12 +77,19 @@
     <input id="scene-dust" type="range" min="0" max="200" step="5" value="100">
     <div class="scene-readout"><label for="scene-exposure">Exposure</label><output id="scene-exposure-value" for="scene-exposure">0.0 EV</output></div>
     <input id="scene-exposure" type="range" min="-2" max="2" step="0.1" value="0">
+    <div class="scene-rec">
+      <span class="scene-select">Record</span>
+      <p>Films what you fly, with the gunsight and sound, until you tap REC or press P. The video then saves itself.</p>
+      <div class="scene-row"><button id="recBtn" type="button">Record video</button><button id="recSave" type="button" hidden>Save last video</button></div>
+      <p id="recNote" aria-live="polite"></p>
+    </div>
     <div class="scene-row"><button id="scene-reset" type="button">Reset view</button><button id="restart" type="button">Restart mission</button></div>
     <details class="help"><summary>Controls</summary>
-      <p>W S pitch · A D bank · Q E turn · Space / X climb, descend · Shift dash · Click or J machine gun · Right-click or K cannon · Mouse look · F look ahead · T stabiliser · C camera · G options</p>
+      <p>W S pitch · A D bank · Q E turn · Space / X climb, descend · Shift dash · Click or J machine gun · Right-click or K cannon · Mouse look · F look ahead · T stabiliser · C camera · P record video · G options</p>
     </details>
   </section>
 </div>
+<button id="recdot" type="button" aria-label="Stop recording"><i></i>REC · tap to stop</button>
 <div id="fire" class="hide">
   <button id="bCannon" type="button" aria-label="Cannon"><span>Cannon</span></button>
   <button id="bGun" type="button" aria-label="Machine gun"><span>Guns</span></button>
