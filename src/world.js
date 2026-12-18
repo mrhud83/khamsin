@@ -28,20 +28,23 @@ float cloudTransmission(vec3 p) {
   float layer = 0.5 + 0.32*sin(q.x+0.6*sin(q.y)) + 0.18*sin(q.y*1.71-q.x*0.56);
   return 1.0-uCover*smoothstep(0.48,0.91,layer);
 }
-// Integrate a moving bell-shaped curtain along the ray. The cumulative
-// smoothstep avoids missing narrow fronts across a long viewing distance.
+// Clip to the front, then integrate density and altitude together. A ray
+// parallel to the wind sheet sees the same belt from either side.
 float airborneSand(vec3 d, float distanceToSurface){
   if (uFront.z <= 0.0) return 0.0;
   float t = min(distanceToSurface,4500.0);
   float a = (dot(cameraPosition.xz,vec2(0.96,-0.28))-uFront.x)/uFront.y;
   float delta = dot(d.xz,vec2(0.96,-0.28))*t/uFront.y;
-  float b = a + delta;
-  float density = abs(delta)<0.005 ? 0.75*max(0.0,1.0-a*a) :
-    (smoothstep(-1.0,1.0,b)-smoothstep(-1.0,1.0,a))/delta;
-  float mid = clamp(-a/(abs(delta)>0.005?delta:1.0),0.0,1.0);
-  vec3 zone = cameraPosition + d*(mid*t);
-  float belt = 1.0-smoothstep(110.0,500.0,zone.y);
-  return t*density*uFront.z*belt;
+  float inv = (delta < 0.0 ? -1.0 : 1.0)/max(abs(delta),1e-6);
+  vec2 ends = clamp((vec2(-1.0,1.0)-a)*inv,0.0,1.0);
+  float span = abs(ends.y-ends.x);
+  if (span <= 0.0) return 0.0;
+  // Three-point Gauss-Legendre quadrature over the visible segment.
+  vec3 u = 0.5*(ends.x+ends.y) + span*vec3(-0.387298335,0.0,0.387298335);
+  vec3 x = a + delta*u;
+  vec3 belt = 1.0-smoothstep(110.0,500.0,cameraPosition.y+d.y*t*u);
+  vec3 density = 0.75*max(vec3(0.0),1.0-x*x);
+  return t*span*uFront.z*dot(density*belt,vec3(5.0,8.0,5.0)/18.0);
 }
 float hash11(float p){ p = fract(p*0.1031); p *= p+33.33; p *= p+p; return fract(p); }
 float hash21(vec2 p){ vec3 p3 = fract(vec3(p.xyx)*0.1031); p3 += dot(p3, p3.yzx+33.33); return fract((p3.x+p3.y)*p3.z); }
