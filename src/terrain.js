@@ -156,6 +156,7 @@ export async function loadTerrain(sunDir) {
       }
     }
     const geo = new THREE.BufferGeometry();
+    geo.userData.columns = nx;
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     geo.setAttribute('aRelief', new THREE.BufferAttribute(relief, 1));
     geo.setIndex(new THREE.BufferAttribute(indices, 1));
@@ -205,4 +206,33 @@ export async function loadTerrain(sunDir) {
     return { basin:mesh(axis,axis,baseHeight,[south,north]),patch,ridgeMesh };
   }
   return { H, R, half, cell, height, geometry, nTex, lTex, reliefTex, setSun };
+}
+
+// Partition an indexed height field into cullable tiles, preserving holes.
+// The first index of each six-index cell is its north-west vertex.
+export function terrainTiles(geo, span=112) {
+  const nx=geo.userData.columns, stride=Math.ceil(nx/span);
+  const src=geo.index.array, pos=geo.attributes.position;
+  const cell=i=>Math.floor(src[i]/nx/span)*stride+Math.floor(src[i]%nx/span);
+  const counts=new Uint32Array(stride*Math.ceil(pos.count/nx/span));
+  for(let i=0;i<src.length;i+=6) counts[cell(i)]+=6;
+  const parts=Array.from(counts,n=>new Uint32Array(n));
+  counts.fill(0);
+  for(let i=0;i<src.length;i+=6){
+    const k=cell(i);
+    for(let j=0;j<6;j++) parts[k][counts[k]++]=src[i+j];
+  }
+  const point=new THREE.Vector3();
+  return parts.filter(a=>a.length).map(indices=>{
+    const tile=new THREE.BufferGeometry();
+    for(const [name,attribute] of Object.entries(geo.attributes)) tile.setAttribute(name,attribute);
+    tile.setIndex(new THREE.BufferAttribute(indices,1));
+    const box=new THREE.Box3();
+    for(let i=0;i<indices.length;i+=6){
+      for(let j=0;j<4;j++) box.expandByPoint(point.fromBufferAttribute(pos,indices[i+(j===3?5:j)]));
+    }
+    tile.boundingBox=box;
+    tile.boundingSphere=box.getBoundingSphere(new THREE.Sphere());
+    return tile;
+  });
 }

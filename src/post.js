@@ -19,7 +19,7 @@ export class Post {
     // Limit isolated HDR samples before both the film curve and bloom extraction.
     // Continuous highlights on rails, gauges and the solar disc retain their energy.
     this.resolve = pass(`precision highp float; in vec2 vUv; out vec4 o;
-      uniform sampler2D t; uniform vec2 px;
+      uniform sampler2D t; uniform vec2 px; uniform float edgeAA;
       float peak(vec3 c) { return max(c.r, max(c.g, c.b)); }
       void main() {
         vec3 c = texture(t, vUv).rgb;
@@ -45,10 +45,12 @@ export class Post {
             float localRange = peak(hi-lo)/(0.04+support);
             float gain = 0.36*(1.0-smoothstep(0.24,0.76,localRange));
             c = clamp(c+gain*detail,min(lo,c),max(hi,c));
+            // Small edge blend using taps already in registers.
+            c -= edgeAA*detail*smoothstep(0.46,0.96,localRange)*0.31;
           }
         }
         o = vec4(c, 1.0);
-      }`, { t: { value: null }, px: { value: new THREE.Vector2() } });
+      }`, { edgeAA:{value:0}, t: { value: null }, px: { value: new THREE.Vector2() } });
     this.down = pass(`precision highp float; in vec2 vUv; out vec4 o; uniform sampler2D t; uniform vec2 px; uniform float first;
       vec3 highlights(vec3 rgb) {
         rgb = min(rgb, vec3(28.0));
@@ -154,17 +156,20 @@ export class Post {
     this.current = new THREE.Matrix4();
     this.resize(1, 1);
   }
-  resize(w, h) {
+  resize(w, h, adaptive = false) {
+    this.adaptive = adaptive;
     this.releaseHistory();
     this.w = w; this.h = h;
     if (this.main) { this.main.dispose(); this.resolved.dispose(); this.chain.forEach((c) => c.dispose()); this.ups.forEach((c) => c.dispose()); }
     const opt = { type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false };
-    this.main = new THREE.WebGLRenderTarget(w, h, { ...opt, depthBuffer: true, samples: w*h > 4800000 ? 2 : this.q.msaa });
+    this.main = new THREE.WebGLRenderTarget(w, h, { ...opt, depthBuffer: true, samples: adaptive ? 0 : w*h > 4800000 ? 2 : this.q.msaa });
     this.resolved = new THREE.WebGLRenderTarget(w, h, opt);
+    this.resolve.uniforms.edgeAA.value = adaptive ? 1 : 0;
     this.resolve.uniforms.px.value.set(1 / w, 1 / h);
     this.chain = []; this.ups = [];
-    let cw = w, chh = h;
-    for (let i = 0; i < (this.q.msaa <= 2 ? 5 : 6); i++) {
+    // Start bloom at quarter resolution on adaptive, leaving the base image sharp.
+    let cw = adaptive ? w>>1 : w, chh = adaptive ? h>>1 : h;
+    for (let i = 0; i < (adaptive || this.q.msaa <= 2 ? 5 : 6); i++) {
       cw = Math.max(2, cw >> 1); chh = Math.max(2, chh >> 1);
       this.chain.push(new THREE.WebGLRenderTarget(cw, chh, opt));
       if (i > 0) this.ups.push(new THREE.WebGLRenderTarget(this.chain[i-1].width, this.chain[i-1].height, opt));
@@ -214,7 +219,7 @@ export class Post {
     const r = this.r;
     this.resolve.uniforms.t.value = this.main.texture;
     this.blit(this.resolve, this.resolved);
-    let src = this.resolved.texture, sw = this.w, sh = this.h;
+    let src = this.resolved.texture, sw = this.chain[0].width*2, sh = this.chain[0].height*2;
     for (let i = 0; i < this.chain.length; i++) {
       const u = this.down.uniforms; u.t.value = src; u.px.value.set(0.5 / sw, 0.5 / sh); u.first.value = i === 0 ? 1 : 0;
       this.blit(this.down, this.chain[i]);

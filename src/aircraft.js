@@ -1104,12 +1104,15 @@ export function buildAircraft(renderer, envCube, quality, sunDirection) {
   ghostMat.transparent = true; ghostMat.opacity = 0.13; ghostMat.depthWrite = false; ghostMat.side = THREE.DoubleSide;
   const wings = [];
   const NG = Math.min(3, quality.wingGhosts);
-  stations.forEach((z,rear) => { for (const s of [-1,1]) {
+  stations.forEach((z,rear) => {
+    // Mirror one dynamic vertex buffer per pair at the hubs.
+    const pair = Array.from({length:NG},makeWingGeo);
+    for (const s of [-1,1]) {
     const hub = new THREE.Group(); hub.position.set(s * 1.36, 2.04, z); hub.scale.x = s; body.add(hub);
     const piv = new THREE.Group(); hub.add(piv);
     const blades = [];
     for (let i = 0; i < NG; i++) {
-      const g = makeWingGeo();
+      const g = pair[i];
       const m = new THREE.Mesh(g, i === 0 ? wingMat : ghostMat); m.castShadow = i === 0; m.frustumCulled = false; m.renderOrder = i === 0 ? 0 : 3; piv.add(m);
       blades.push({ g, m });
     }
@@ -1155,7 +1158,7 @@ export function buildAircraft(renderer, envCube, quality, sunDirection) {
         const flap = (0.095 + amp * Math.sin(ph) + brake*0.31) * k + (w.rear-1.5)*0.034*sweep;
         const bend = amp * 0.14 * Math.sin(ph - 1.15) * k;                  // the tip arrives late, as a flexible blade does
         const twist = 0.34 * Math.cos(ph) * (0.4 + 0.6 * s.power) * k - 0.10 * s.fwd + brake*0.91;
-        poseWing(b.g, flap, bend, twist);
+        if(w.s<0) poseWing(b.g, flap, bend, twist);
         if (i === 0) w.rt.rotation.z = flap;
 
       }

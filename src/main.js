@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { renderSize } from './resolution.js';
+import { renderSize, adaptiveScale } from './resolution.js';
 import { buildWorld, TIME_OF_DAY } from './world.js';
 import { buildAircraft, EYE_LOCAL } from './aircraft.js';
 import { Mfd } from './instruments.js';
@@ -13,8 +13,8 @@ const $ = (id) => document.getElementById(id);
 const canvas = $('c');
 const coarse = matchMedia('(pointer: coarse)').matches;
 const quality = coarse
-  ? { aniso: 4, terrainN: 384, shadowRes: 2048, nearShadowHalf: 220, msaa: 2, wingGhosts: 2, acShadow: 1024 }
-  : { aniso: 8, terrainN: 720, shadowRes: 4096, nearShadowHalf: 260, msaa: 4, wingGhosts: 3, acShadow: 2048 };
+  ? { mobile:true, aniso: 2, terrainN: 320, shadowRes: 1536, nearShadowHalf: 220, msaa: 2, wingGhosts: 2, acShadow: 1024 }
+  : { mobile:false, aniso: 4, terrainN: 544, shadowRes: 2560, nearShadowHalf: 260, msaa: 4, wingGhosts: 2, acShadow: 1536 };
 const debug = location.hash === '#debug';
 
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
@@ -25,7 +25,7 @@ const post = new Post(renderer, quality);
 const camW = new THREE.PerspectiveCamera(62, 1, 2, 160000);
 const camC = new THREE.PerspectiveCamera(62, 1, 0.035, 80);
 const resolution = $('resolution');
-resolution.value = coarse ? 'auto' : 'high';
+resolution.value = 'auto';
 const maxDimension = Math.min(renderer.capabilities.maxTextureSize,
   renderer.getContext().getParameter(renderer.getContext().MAX_RENDERBUFFER_SIZE));
 let resScale = 1;
@@ -35,9 +35,10 @@ resolution.addEventListener('change', () => {
 function size() {
   const [w,h] = renderSize(innerWidth,innerHeight,devicePixelRatio || 1,coarse,resolution.value,resScale,maxDimension);
   $('render-size').value = w + ' × ' + h;
-  if (canvas.width !== w || canvas.height !== h || post.w !== w || post.h !== h) {
+  const adaptive = resolution.value === "auto";
+  if (post.adaptive !== adaptive || canvas.width !== w || canvas.height !== h || post.w !== w || post.h !== h) {
     renderer.setSize(w, h, false);
-    post.resize(w, h);
+    post.resize(w, h, adaptive);
   }
   needsResize = false;
   camW.aspect = camC.aspect = innerWidth / innerHeight; camW.updateProjectionMatrix(); camC.updateProjectionMatrix();
@@ -484,7 +485,9 @@ function render(dt) {
 
   const temporal = view === 'cockpit' && $('sampling').value === 'temporal';
   if (!temporal && post.history) post.releaseHistory();
-  renderer.setRenderTarget(temporal ? post.beginExterior(camW) : post.main); renderer.clear();
+  const target = temporal ? post.beginExterior(camW) : post.main;
+  world.renderAir(camW,post.w,post.h);
+  renderer.setRenderTarget(target); renderer.clear();
   renderer.render(world.scene, camW);
   renderer.render(combat.raiders.scene, camW);
   if (view === 'cockpit') {
@@ -500,7 +503,7 @@ function render(dt) {
 }
 const hudc = $('hudc'), hudg = hudc.getContext('2d');
 function drawHud() {
-  const d = Math.min(2, devicePixelRatio || 1), W = innerWidth, H = innerHeight;
+  const d = Math.min(1.5, devicePixelRatio || 1), W = innerWidth, H = innerHeight;
   if (hudc.width !== Math.round(W * d) || hudc.height !== Math.round(H * d)) { hudc.width = Math.round(W * d); hudc.height = Math.round(H * d); }
   hudg.setTransform(d, 0, 0, d, 0, 0);
   combat.drawHud(hudg, camW, W, H, view);
@@ -517,14 +520,14 @@ function frame(now) {
   render(dt);
   // Ignore title, menu, background-tab and loading costs. Record at one size.
   if (resolution.value !== 'auto' || !started || paused || debug || recorder?.on || document.hidden || raw > 500) return;
-  frameAvg += (raw - frameAvg) * 0.05; scaleT += dt;
-  if (scaleT > 3) {
-    scaleT = 0;
-    const old = resScale;
-    if (frameAvg > 35) resScale = Math.max(0.80,resScale*0.92);
-    else if (frameAvg < 24) resScale = Math.min(1,resScale*1.06);
-    if (old !== resScale) needsResize = true;
-  }
+  // Ignore allocation frames and allow longer for recovery.
+  if (scaleT < 0) { scaleT += dt; return; }
+  frameAvg += (raw - frameAvg) * 0.085;
+  scaleT += dt;
+  const next = adaptiveScale(resScale,frameAvg,scaleT);
+  if (next !== resScale) {
+    resScale=next; needsResize=true; frameAvg=16; scaleT=-0.35;
+  } else if (frameAvg>18.2 && scaleT>1.1) scaleT=0;
 }
 
 // debug hooks used by the headless frame checks

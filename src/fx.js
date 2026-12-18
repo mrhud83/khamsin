@@ -332,7 +332,7 @@ export class FX {
     this.glow = new Pool(lite ? 1600 : 2800, glowMat);
     this.smoke.mesh.renderOrder = 1; this.glow.mesh.renderOrder = 2;
     this.scene.add(this.smoke.mesh, this.glow.mesh);
-    this.wakeTime = 0; this.wakeRate = lite ? 11 : 20;
+    this.wakeTime = 0; this.wakeRate = lite ? 7 : 12;
     this.wind = new THREE.Vector3(5.5, 0, -1.8);
     this.burners = [];
     this.flashes = [];
@@ -373,8 +373,8 @@ export class FX {
         const p = new THREE.Vector3(x,y+0.7,z);
         const kick = side*rr(7,17)*force;
         const v = new THREE.Vector3(c*kick+s*6,rr(1.2,4.5)*force,-s*kick+c*6);
-        this.puff(p,{ v, s0:rr(3,6), s1:rr(15,26), life:rr(1.7,3.1), drag:0.82,
-          buoy:0.8, c:[0.69,0.48,0.29], a:Math.min(0.51,force*0.40), rv:-side*0.54, wind:1.3 });
+        this.puff(p,{ v, s0:rr(3,6), s1:rr(14,23), life:rr(1.5,2.6), drag:0.82,
+          buoy:0.8, c:[0.69,0.48,0.29], a:Math.min(0.59,force*0.51), rv:-side*0.54, wind:1.3 });
       }
     }
   }
