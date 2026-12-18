@@ -70,6 +70,12 @@
         <option value="85">85 mm</option>
       </select>
     </div>
+    <div class="scene-readout"><label for="resolution">Resolution</label><output id="render-size"></output></div>
+    <select id="resolution">
+      <option value="auto">Adaptive</option>
+      <option value="high">High · fixed</option>
+      <option value="ultra">Ultra · fixed</option>
+    </select>
     <label class="scene-select" for="sampling">Cockpit anti-aliasing</label>
     <select id="sampling">
       <option value="standard">Standard</option>
@@ -86,7 +92,8 @@
       <option value="dawn">Dawn</option>
       <option value="noon">Midday</option>
       <option value="afternoon">Late afternoon</option>
-      <option value="sunset" selected>Golden hour</option>
+      <option value="rim" selected>Low sun · backlight</option>
+      <option value="sunset">Golden hour</option>
       <option value="dusk">After sunset</option>
     </select>
     <div class="scene-readout"><label for="scene-dust">Dust</label><output id="scene-dust-value" for="scene-dust">100%</output></div>

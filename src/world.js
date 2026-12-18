@@ -8,6 +8,8 @@ export const TIME_OF_DAY = {
   dawn: { direction: [0.92, 0.12, -0.39], color: [3.2, 1.88, 1.17], daylight: 0.09 },
   noon: { direction: [-0.34, 0.88, -0.32], color: [3.73, 3.52, 3.13], daylight: 1.0 },
   afternoon: { direction: [-0.90, 0.31, 0.31], color: [3.91, 3.14, 2.18], daylight: 0.45 },
+  // Just outside the left windscreen post at the starting heading.
+  rim: { direction: [-0.32, 0.214, -0.923], color: [4.85, 3.83, 2.81], daylight: 0.16 },
   sunset: { direction: [0.182, 0.220, -0.958], color: [3.85, 2.57, 1.34], daylight: 0 },
   dusk: { direction: [0.18, -0.043, -0.982], color: [0, 0, 0], daylight: -1 },
 };
@@ -48,9 +50,9 @@ float vnoise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
 vec3 skyBase(vec3 d){
   float mu = max(dot(d, uSunDir), 0.0);
   float h = max(d.y, 0.0);
-  vec3 zen = vec3(0.157, 0.150, 0.131);
-  vec3 mid = vec3(0.222, 0.203, 0.169);
-  vec3 hor = vec3(0.43, 0.344, 0.251);
+  vec3 zen = vec3(0.073, 0.113, 0.168);
+  vec3 mid = vec3(0.235, 0.263, 0.298);
+  vec3 hor = vec3(0.71, 0.605, 0.49);
   vec3 c = mix(zen, mid, exp(-h*3.2));
   c = mix(c, hor, exp(-h*13.0));
   float day = max(uDaylight, 0.0), dusk = max(-uDaylight, 0.0);
@@ -67,7 +69,8 @@ vec3 fogColor(vec3 d){
   vec3 ambient = vec3(0.34, 0.287, 0.225);
   ambient = mix(ambient, vec3(0.67, 0.70, 0.71), max(uDaylight, 0.0));
   ambient = mix(ambient, vec3(0.091, 0.089, 0.105), max(-uDaylight, 0.0));
-  return ambient + vec3(0.31, 0.195, 0.081)*pow(mu, 13.0)*(1.0 - abs(uDaylight)*0.78);
+  ambient = mix(ambient,vec3(0.32,0.367,0.43),0.65*(1.0-abs(uDaylight)));
+  return ambient + vec3(0.69,0.52,0.33)*pow(mu, 13.0)*(1.0-abs(uDaylight)*0.78);
 }
 float windDust(vec3 p){
   // Broad sheets of grit drift along the basin. Wind stretches the density
@@ -91,7 +94,9 @@ vec3 applyFog(vec3 col, vec3 wp){
   float lowY = max(0.0, min(cameraPosition.y, wp.y));
   float dy = abs(ray.y);
   float air = dy > 1.0 ? 1200.0 * (1.0 - exp(-dy/1200.0))/dy : 1.0;
-  float haze = dist * (1.55e-5 + 8.1e-5*exp(-lowY/1200.0)*air);
+  // Leave the near deck clear. Build a cooler veil between successive ridges.
+  float haze = dist * (2.0e-5 + 9.8e-5*exp(-lowY/1200.0)*air);
+  haze *= mix(0.28,1.0,smoothstep(90.0,1550.0,dist));
 
   // Sample along the actual sightline so foreground rocks occlude the dust.
   // Fade the variation at the horizon where the individual sheets overlap.
@@ -104,10 +109,14 @@ vec3 applyFog(vec3 col, vec3 wp){
   }
   // Near-ground dust can hang in the basin while the high escarpments sit in clearer air.
   float aboveBasin = smoothstep(240.0, 1060.0, wp.y) * smoothstep(2600.0, 6600.0, dist);
-  float dust = dist * mix(3.0e-4, 9.6e-4, smoothstep(480.0, 2820.0, dist))
+  float dust = dist * mix(1.2e-4, 6.1e-4, smoothstep(340.0, 2560.0, dist))
     * dustRate * uDust * (1.0 - 0.61*aboveBasin);
   float mu = max(dot(dir, uSunDir), 0.0);
   vec3 dustLight = (fogColor(dir)*0.69 + vec3(0.245, 0.160, 0.083) * (1.0 + uDaylight*0.80)) * (1.0 + 1.00*pow(mu, 13.0));
+  // Sun-facing dust is luminous, with darker cross-lit drifts.
+  float glancing = pow(mu, 15.0)*(1.0-abs(uDaylight));
+  dustLight = mix(dustLight,vec3(0.31,0.34,0.38),0.30*(1.0-mu)*(1.0-abs(uDaylight)));
+  dustLight += uSunColor*glancing*0.18;
   dust += airborneSand(dir,dist);
   float total = haze + dust;
   vec3 scatter = mix(fogColor(dir), dustLight, dust/max(total, 1e-4));
@@ -115,7 +124,7 @@ vec3 applyFog(vec3 col, vec3 wp){
   vec3 hazed = col*transmittance + scatter*(1.0 - transmittance);
   #ifdef TERRACE_FOG
   if (uDust > 0.0 && dist > 28.0 && mu > 0.70 && uSunDir.y > 0.0) {
-    float scatterAngle = smoothstep(0.70, 0.94, mu);
+    float scatterAngle = smoothstep(0.70, 0.90, mu);
     vec2 bank = terraceDust(dir, min(dist, 2700.0))*uDust*scatterAngle*smoothstep(28.0, 110.0, dist);
     float transmission = exp(-bank.x);
     // Sky-lit shadow bands stay cooler than the light piercing the terraces.
@@ -210,11 +219,19 @@ vec2 terraceDust(vec3 direction, float distanceToSurface) {
     if (above < -2.0 || above > 215.0) continue;
     vec2 wind = vec2(p.x + 0.31*p.z - uTime*13.0, p.z - 0.23*p.x + uTime*3.0);
     float sheet = vnoise(wind/vec2(225.0, 63.0) + vec2(p.y/130.0, p.y/170.0));
-    float belt = exp(-abs(above - (20.0 + sheet*21.0))/49.0);
+    float belt = exp(-abs(above - (18.0 + sheet*27.0))/63.0);
     belt *= smoothstep(-2.0, 10.0, above) * (1.0 - smoothstep(130.0, 215.0, above));
-    float amount = enclosure * belt * smoothstep(0.35, 0.76, sheet) * stepSize * 0.00122;
+    float amount = enclosure * belt * smoothstep(0.30, 0.76, sheet) * stepSize * 0.00158;
     vec3 sc = (uShFarM * vec4(p, 1.0)).xyz;
     float sun = smoothstep(sc.z - 0.0019, sc.z + 0.0014, texture(uShFar, sc.xy).r);
+    // Use the higher resolution atlas near the camera as well.
+    #if FOG_STEPS > 6
+      vec3 nearP = (uShNearM * vec4(p,1.0)).xyz;
+      vec2 edge = min(nearP.xy,1.0-nearP.xy);
+      float blend = smoothstep(0.0,0.10,min(edge.x,edge.y));
+      float depth = textureLod(uShNear,nearP.xy,0.0).r;
+      sun = mix(sun,smoothstep(nearP.z-0.0006,nearP.z+0.0003,depth),blend);
+    #endif
     density += vec2(amount, amount*sun);
   }
   return density;
@@ -238,10 +255,10 @@ vec3 triN(sampler2D t, vec3 p, vec3 n, vec3 w, float k){
   return normalize(tx.zyx*w.x + ty.xzy*w.y + tz.xyz*w.z);
 }
 vec3 ambient(vec3 N, float ao, vec3 bounceAlb){
-  vec3 sky = mix(vec3(0.245,0.224,0.185), vec3(0.214,0.204,0.184), clamp(N.y,0.0,1.0)) * 0.67;
+  vec3 sky = mix(vec3(0.152,0.19,0.255), vec3(0.22,0.266,0.32), clamp(N.y,0.0,1.0)) * 0.67;
   sky = mix(sky, vec3(0.30, 0.38, 0.48), max(uDaylight, 0.0));
   sky = mix(sky, vec3(0.097, 0.106, 0.136), max(-uDaylight, 0.0));
-  vec3 gnd = bounceAlb * (uSunColor + max(-uDaylight, 0.0)*0.30) * 0.11;
+  vec3 gnd = bounceAlb * (uSunColor + max(-uDaylight, 0.0)*0.30) * 0.063;
   return (sky*(0.5+0.5*N.y) + gnd*(1.0 - 0.5*N.y)) * ao + gnd*(1.0-ao)*0.5;
 }
 `;
@@ -376,7 +393,7 @@ void main(){
   vec3 bedNormal = vec3(0.0, 1.0, 0.0) - Ng*Ng.y;
   nRock = normalize(nRock + bedNormal*beddingEdge*vRelief*0.71);
   float brokenBeds = (0.16 + 0.29*crest) * outerLand * upland;
-  nRock = normalize(mix(nRock, Ng, upland * 0.60) + bedNormal*beddingEdge*brokenBeds);
+  nRock = normalize(mix(nRock, Ng, upland * 0.32) + bedNormal*beddingEdge*brokenBeds);
   alb *= 1.0 - outerLand*upland*(0.10 + 0.13*gully)*(0.40 + 0.60*striation);
   vec3 N = normalize(mix(nSand, nRock, rockAmt));
   float ndl = max(dot(N, uSunDir), 0.0);
@@ -384,7 +401,9 @@ void main(){
   float ao = mix(lm.g, max(lm.g, 0.7), vRelief) * heightAO(vW, Ng);
   ao *= (1.0 - vRelief*slope*(0.11 + 0.19*fracture)) * (1.0 - upland*gully*0.26);
   float litFace = smoothstep(-0.19, 0.14, dot(Ng, uSunDir));
-  vec3 direct = uSunColor * ndl * sh * mix(1.0, litFace, sandstone*0.82);
+  // Reduce chalky highlights on distant slopes, retaining the large rock planes.
+  alb *= mix(vec3(1.0),vec3(0.68,0.72,0.79),outerLand*upland);
+  vec3 direct = uSunColor * ndl * sh * mix(1.0, litFace, max(sandstone*0.82,outerLand*upland));
   vec3 fill = ambient(N, ao, vec3(0.67, 0.525, 0.34));
   vec3 col = alb * (direct + fill * mix(1.0, 0.72, sandstone));
   // Unresolved sand grains contribute a broad sheen at flight distance.
@@ -414,7 +433,12 @@ vec3 stoneNormal(vec3 position, vec3 n, float relief) {
   vec3 slope = sign(det) * (dFdx(relief)*across + dFdy(relief)*up);
   return normalize(max(abs(det), 1e-6)*n - slope);
 }
-float lineAA(float x, float w){ float fw = max(fwidth(x)*1.2, 0.0005); float d = min(x, 1.0 - x); return 1.0 - smoothstep(w, w + fw, d); }
+float lineAA(float x, float w){
+  // Integrate joint coverage across the pixel rather than growing distant seams.
+  float fw = max(fwidth(x), 0.0005);
+  float d = min(x, 1.0-x);
+  return clamp((w + 0.5*fw - d)/fw,0.0,min(1.0,2.0*w/fw));
+}
 void main(){
   // true face normal from the surface itself
   vec3 Ng = normalize(normalize(cross(dFdx(vV), dFdy(vV))) * mat3(viewMatrix));
@@ -471,7 +495,9 @@ void main(){
   vec2 seamDistance = min(cf, 1.0-cf);
   vec2 seamRelief = 1.0 - smoothstep(vec2(0.004), vec2(0.046, 0.058), seamDistance);
   float groove = max(seamRelief.x*(0.19 + isRoof*0.62), seamRelief.y);
-  float blockRelief = -0.19*groove - 0.24*spall + 0.22*(skin - 0.40) - 0.13*cavities;
+  float pixelSpan = max(length(dFdx(vW)),length(dFdy(vW)));
+  float fineStone = 1.0-smoothstep(0.18,1.25,pixelSpan);
+  float blockRelief = (-0.125*groove - 0.145*spall)*fineStone + 0.22*(skin - 0.40) - 0.13*cavities;
   vec3 shaped = stoneNormal(vW, Ng, blockRelief*quarryStone*jn);
   alb *= 1.0 - quarryStone*(cavities*0.18 + spall*0.22 + max(0.0, 0.48 - skin)*0.15)*jn;
   alb *= 0.97 + 0.065*stone*lodFar;
@@ -528,7 +554,10 @@ void main(){
   fill = mix(fill, vec3(0.19, 0.22, 0.29), max(-uDaylight, 0.0));
   // Estimate a sunlit patch of paving outside the wall. The height and
   // shadow atlases respond to changing sun angles, even in deep shade.
-  vec3 amb = A * fill * vec3(0.40,0.49,0.61) + B * uSunColor * 0.45;
+  // Warm reflected energy should not fill every shaded recess equally.
+  float recess = smoothstep(0.08,0.79,open);
+  vec3 amb = A * fill * vec3(0.35,0.47,0.65) + B*uSunColor*mix(0.18,0.33,recess);
+  amb *= mix(0.68,1.0,recess);
   if (dist < 850.0 && abs(Ng.y) < 0.75 && uSunDir.y > 0.0) {
     vec2 foot = vW.xz + Ng.xz * 12.0;
     float level = hmAt(foot);
@@ -545,8 +574,8 @@ void main(){
   vec3 skyDirection = normalize(Ng*0.34 + vec3(-0.46, 0.82, 0.18));
   float brokenShade = 1.0 - quarryStone*(joint*0.45 + spall*0.16 + cavities*0.22)*jn*(1.0 - sandAmt*0.7);
   float skyFacing = max(0.05, dot(N, skyDirection));
-  amb *= (0.56 + skyFacing*0.54)*brokenShade;
-  amb += vec3(0.13, 0.084, 0.043)*open*(0.33 + 0.67*skyFacing)*(1.0 - abs(uDaylight)*0.68);
+  amb *= (0.46 + skyFacing*0.66)*brokenShade;
+  amb += vec3(0.067, 0.051, 0.037)*open*(0.33 + 0.67*skyFacing)*(1.0 - abs(uDaylight)*0.68);
   float wornEdge = smoothstep(0.48, 0.80, base2.r)*0.10 + 0.05;
   vec3 eye = normalize(cameraPosition - vW);
   float sheen = pow(max(dot(normalize(uSunDir + eye), N), 0.0), 28.0)
@@ -603,7 +632,7 @@ export async function buildWorld(renderer, quality, progress) {
   await Promise.all(names.map(async ([n, s, extension = 'jpg']) => { T[n] = await loadTex(loader, n, !!s, an, extension); progress('materials', ++done / names.length); }));
 
   await progress('terrain', 0);
-  const initialSun = TIME_OF_DAY.sunset;
+  const initialSun = TIME_OF_DAY.rim;
   const sunDirection = new THREE.Vector3().fromArray(initialSun.direction).normalize();
   const sunColor = new THREE.Vector3().fromArray(initialSun.color);
   const land = await loadTerrain(sunDirection);

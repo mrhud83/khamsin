@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { renderSize } from './resolution.js';
 import { buildWorld, TIME_OF_DAY } from './world.js';
 import { buildAircraft, EYE_LOCAL } from './aircraft.js';
 import { Mfd } from './instruments.js';
@@ -12,8 +13,8 @@ const $ = (id) => document.getElementById(id);
 const canvas = $('c');
 const coarse = matchMedia('(pointer: coarse)').matches;
 const quality = coarse
-  ? { aniso: 4, terrainN: 384, shadowRes: 2048, nearShadowHalf: 220, msaa: 2, maxDpr: 1.25, wingGhosts: 2, acShadow: 1024 }
-  : { aniso: 8, terrainN: 720, shadowRes: 4096, nearShadowHalf: 260, msaa: 4, maxDpr: 1.5, wingGhosts: 3, acShadow: 2048 };
+  ? { aniso: 4, terrainN: 384, shadowRes: 2048, nearShadowHalf: 220, msaa: 2, wingGhosts: 2, acShadow: 1024 }
+  : { aniso: 8, terrainN: 720, shadowRes: 4096, nearShadowHalf: 260, msaa: 4, wingGhosts: 3, acShadow: 2048 };
 const debug = location.hash === '#debug';
 
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
@@ -23,13 +24,17 @@ renderer.toneMapping = THREE.NoToneMapping;
 const post = new Post(renderer, quality);
 const camW = new THREE.PerspectiveCamera(62, 1, 2, 160000);
 const camC = new THREE.PerspectiveCamera(62, 1, 0.035, 80);
+const resolution = $('resolution');
+resolution.value = coarse ? 'auto' : 'high';
+const maxDimension = Math.min(renderer.capabilities.maxTextureSize,
+  renderer.getContext().getParameter(renderer.getContext().MAX_RENDERBUFFER_SIZE));
 let resScale = 1;
+resolution.addEventListener('change', () => {
+  resScale = 1; frameAvg = 16; scaleT = 0; needsResize = true;
+});
 function size() {
-  // Bound half-float multisample storage even on large Retina displays.
-  const pixelBudget = coarse ? 1450000 : 3600000;
-  const dpr = Math.min(devicePixelRatio || 1, quality.maxDpr,
-    Math.sqrt(pixelBudget / Math.max(1, innerWidth * innerHeight))) * resScale;
-  const w = Math.max(2, Math.round(innerWidth * dpr)), h = Math.max(2, Math.round(innerHeight * dpr));
+  const [w,h] = renderSize(innerWidth,innerHeight,devicePixelRatio || 1,coarse,resolution.value,resScale,maxDimension);
+  $('render-size').value = w + ' × ' + h;
   if (canvas.width !== w || canvas.height !== h || post.w !== w || post.h !== h) {
     renderer.setSize(w, h, false);
     post.resize(w, h);
@@ -228,7 +233,7 @@ async function init() {
   craft.glassMat.uniforms.uMap.value.set(center.x,center.y,0.5/world.shared.uHMHalf.value);
   await craft.ready;
   acScene.add(craft.root);
-  sunLight = new THREE.DirectionalLight(new THREE.Color().fromArray(TIME_OF_DAY.sunset.color).multiplyScalar(1 / 2.7), 2.7 * Math.PI);
+  sunLight = new THREE.DirectionalLight(new THREE.Color().fromArray(TIME_OF_DAY.rim.color).multiplyScalar(1 / 2.7), 2.7 * Math.PI);
   sunLight.castShadow = true; sunLight.shadow.mapSize.set(quality.acShadow, quality.acShadow);
   const sc = sunLight.shadow.camera; sc.left = -11; sc.right = 11; sc.top = 11; sc.bottom = -11; sc.near = 1; sc.far = 60; sc.updateProjectionMatrix();
   sunLight.shadow.bias = -0.0006; sunLight.shadow.normalBias = 0.019; sunLight.shadow.radius = 1.6;
@@ -283,7 +288,8 @@ async function init() {
 
 function bindSceneControls(refreshReflections) {
   const timeSelect = $('scene-time'), dust = $('scene-dust'), exposure = $('scene-exposure');
-  let timeOfDay = 'sunset';
+  let timeOfDay = 'rim';
+  timeSelect.value = timeOfDay;
   let pending = 0;
   function updateTime() {
     cancelAnimationFrame(pending);
@@ -312,7 +318,7 @@ function bindSceneControls(refreshReflections) {
   exposure.addEventListener('input', updateLevels);
   cameraSelect.addEventListener('change', () => setView(cameraSelect.value));
   $('scene-reset').addEventListener('click', () => {
-    timeSelect.value = 'sunset';
+    timeSelect.value = 'rim';
     $('sampling').value = 'standard'; pilotAngle.value = 74; weather.value = '1';
     dust.value = 100;
     exposure.value = 0;
@@ -462,9 +468,16 @@ function frame(now) {
   }
   placeCameras(dt);
   render(dt);
-  // hold frame rate by scaling resolution
+  // Ignore title, menu, background-tab and loading costs. Record at one size.
+  if (resolution.value !== 'auto' || !started || paused || debug || recorder?.on || document.hidden || raw > 500) return;
   frameAvg += (raw - frameAvg) * 0.05; scaleT += dt;
-  if (scaleT > 2.5 && !debug) { scaleT = 0; const old = resScale; if (frameAvg > 24 && resScale > 0.55) resScale = Math.max(0.55, resScale * 0.86); else if (frameAvg < 18 && resScale < 1) resScale = Math.min(1, resScale * 1.1); if (old !== resScale) needsResize = true; }
+  if (scaleT > 3) {
+    scaleT = 0;
+    const old = resScale;
+    if (frameAvg > 35) resScale = Math.max(0.80,resScale*0.92);
+    else if (frameAvg < 24) resScale = Math.min(1,resScale*1.06);
+    if (old !== resScale) needsResize = true;
+  }
 }
 
 // debug hooks used by the headless frame checks

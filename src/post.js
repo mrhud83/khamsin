@@ -26,8 +26,11 @@ export class Post {
         float energy = peak(c);
         if (energy > 0.0625) {
           vec2 x = vec2(px.x, 0.0), y = vec2(0.0, px.y);
-          float support = max(max(peak(texture(t,vUv+x).rgb), peak(texture(t,vUv-x).rgb)),
-                              max(peak(texture(t,vUv+y).rgb), peak(texture(t,vUv-y).rgb)));
+          vec3 east = texture(t,vUv+x).rgb, west = texture(t,vUv-x).rgb;
+          vec3 north = texture(t,vUv+y).rgb, south = texture(t,vUv-y).rgb;
+          vec3 hi = max(max(east,west),max(north,south));
+          vec3 lo = min(min(east,west),min(north,south));
+          float support = peak(hi);
           if (energy > support*1.14 + 0.012) {
             // A diagonal rail can miss all four cardinal taps. Preserve it when
             // there is support on both sides along either diagonal.
@@ -35,6 +38,13 @@ export class Post {
                                  min(peak(texture(t,vUv+x-y).rgb), peak(texture(t,vUv-x+y).rgb)));
             float ceiling = 0.012 + max(support, diagonal)*1.14;
             c *= min(1.0, ceiling/energy);
+          } else {
+            // Reuse the anti-sparkle taps. Limit enhancement to mid-contrast
+            // details, never amplify an isolated bright sample or a silhouette.
+            vec3 detail = c - 0.25*(east+west+north+south);
+            float localRange = peak(hi-lo)/(0.04+support);
+            float gain = 0.36*(1.0-smoothstep(0.24,0.76,localRange));
+            c = clamp(c+gain*detail,min(lo,c),max(hi,c));
           }
         }
         o = vec4(c, 1.0);
@@ -66,13 +76,13 @@ export class Post {
       float h(vec2 p){ vec3 p3 = fract(vec3(p.xyx)*0.1031); p3 += dot(p3, p3.yzx+33.33); return fract((p3.x+p3.y)*p3.z); }
       void main(){
         vec2 c = vUv - 0.5; float r2 = dot(c, c);
-        vec2 uv = 0.5 + c*(1.0 + 0.018*r2);
-        vec2 ca = c * min(0.0003 + r2*0.004, 2.4/max(res.x,res.y));
-        vec3 col = vec3(texture(t, uv + ca).r, texture(t, uv).g, texture(t, uv - ca*0.78).b);
+        // Keep RGB registered to the physical pixel grid, including gauge faces.
+        vec2 uv = vUv;
+        vec3 col = texelFetch(t,ivec2(gl_FragCoord.xy),0).rgb;
         vec3 bl = texture(bloom, uv).rgb;
         vec3 halo = texture(halation, uv).rgb;
-        col += bl * vec3(0.39, 0.32, 0.24);
-        col += max(halo - bl*0.48, 0.0) * vec3(0.24, 0.091, 0.038);
+        col += bl * vec3(0.235, 0.216, 0.193);
+        col += max(halo - bl*0.48, 0.0) * vec3(0.14, 0.075, 0.039);
         // The flare responds to actual bright pixels at the projected sun,
         // so architecture and canopy frames cut the source as it moves.
         vec2 aspect = vec2(res.x/res.y, 1.0);
@@ -95,16 +105,16 @@ export class Post {
         col *= 1.0 - 0.24*smoothstep(0.12, 0.85, r2*2.0);
         // Compress highlights together to preserve gold in the sky and bright stone.
         float peak = max(col.r,max(col.g,col.b));
-        float shoulderMix = 0.39*smoothstep(0.65,3.7,peak);
+        float shoulderMix = 0.23*smoothstep(0.65,3.7,peak);
         col = mix(film(col), col*(film(vec3(peak)).r/max(peak,0.0001)), shoulderMix);
         float l0 = dot(col, vec3(0.2126, 0.7152, 0.0722));
         // A longer toe gives the cabin weight while the sunlit haze retains a soft shoulder.
-        float shadowContrast = mix(0.70, 1.0, smoothstep(0.004, 0.34, l0));
+        float shadowContrast = mix(0.77, 1.0, smoothstep(0.008, 0.46, l0));
         col *= shadowContrast;
         l0 *= shadowContrast;
         float shoulder = smoothstep(0.55, 0.96, l0);
-        col = mix(col, vec3(l0), 0.11 + shoulder*0.25);
-        col *= mix(vec3(1.01, 0.99, 0.95), vec3(1.03, 1.0, 0.93), smoothstep(0.07, 0.63, l0));
+        col = mix(col, vec3(l0), 0.15 + shoulder*0.37);
+        col *= mix(vec3(0.89, 0.975, 1.12), vec3(1.015, 1.0, 0.982), smoothstep(0.025, 0.51, l0));
         col = pow(max(col,vec3(0.0)), vec3(1.0/2.2));
         float lum = dot(col, vec3(0.3, 0.59, 0.11));
         col += (h(gl_FragCoord.xy) - 0.5)*0.0035*(1.0 - 0.7*lum);
@@ -149,7 +159,7 @@ export class Post {
     this.w = w; this.h = h;
     if (this.main) { this.main.dispose(); this.resolved.dispose(); this.chain.forEach((c) => c.dispose()); this.ups.forEach((c) => c.dispose()); }
     const opt = { type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false };
-    this.main = new THREE.WebGLRenderTarget(w, h, { ...opt, depthBuffer: true, samples: this.q.msaa });
+    this.main = new THREE.WebGLRenderTarget(w, h, { ...opt, depthBuffer: true, samples: w*h > 4800000 ? 2 : this.q.msaa });
     this.resolved = new THREE.WebGLRenderTarget(w, h, opt);
     this.resolve.uniforms.px.value.set(1 / w, 1 / h);
     this.chain = []; this.ups = [];
