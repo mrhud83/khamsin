@@ -10,13 +10,13 @@ export const EYE_LOCAL = v3(0, 1.205, -0.045).add(BODY_OFFSET);
 
 const RINGS = [
   { z: 1.0, a: [1.22, 0.52], b: [1.20, 1.50], c: [0.62, 1.92], ch: [1.12, 0.12], k: [0.55, -0.30], fl: 1.02 },
-  { z: -0.45, a: [0.88, 0.23], b: [1.04, 1.48], c: [0.92, 2.04], ch: [0.84, 0.10], k: [0.51, -0.30], fl: 0.77 },
-  { z: -1.65, a: [0.737, 0.16], b: [0.98, 1.32], c: [0.855, 1.989], ch: [0.68, 0.105], k: [0.36, -0.23], fl: 0.64 },
-  { z: -2.2, a: [0.648, 0.15], b: [0.899, 1.25], c: [0.825, 1.966], ch: [0.59, 0.115], k: [0.25, -0.14], fl: 0.55 },
+  { z: -0.45, a: [0.88, 0.23], b: [1.17, 1.41], c: [0.74, 2.04], ch: [0.84, 0.10], k: [0.51, -0.30], fl: 0.77 },
+  { z: -1.65, a: [0.79, 0.19], b: [1.023, 1.17], c: [0.71, 2.018], roof: -1.08, ch: [0.68, 0.105], k: [0.36, -0.23], fl: 0.64 },
+  { z: -2.59, a: [0.64, 0.21], b: [0.802, 0.92], c: [0.69, 2.003], roof: -1.52, cheek: -2.31, ch: [0.59, 0.115], k: [0.25, -0.14], fl: 0.55 },
 ];
-const INSTRUMENT = { y: 0.701, z: -1.46, scale: 0.60 };
-const NOSE = { z: -2.51, lo: [0.583, 0.17], hi: [0.808, 1.953], k: [0.30, 0.06] };
-const P = (r, key, s = 1) => v3(r[key][0] * s, r[key][1], r.z);
+const INSTRUMENT = { y: 0.708, z: -1.30, scale: 0.91 };
+const NOSE = { z: -3.32, brow: -1.94, lo: [0.414, 0.24], hi: [0.67, 1.989], k: [0.25, 0.015] };
+const P = (r, key, s = 1) => v3(r[key][0] * s, r[key][1], (key === "c" ? r.roof : key === "b" ? r.cheek : null) ?? r.z);
 
 function loadSet(loader, name, aniso) {
   const mk = (suffix, srgb) => {
@@ -332,9 +332,9 @@ function glassMaterial(envCube, dirt, sunDirection) {
         float depth = (uBinnacle.y - vL.z)/max(reflected.z, 0.001);
         vec2 panel = (vL + reflected*depth).xy - vec2(0.0, uBinnacle.x);
         float panelMask = step(0.01, reflected.z)*step(0.005, depth)
-          *(1.0 - smoothstep(0.16, 0.24, abs(panel.x)))
-          *(1.0 - smoothstep(0.06, 0.12, abs(panel.y)));
-        vec2 dial = vec2(abs(panel.x) - 0.09, panel.y - 0.031);
+          *(1.0 - smoothstep(0.24, 0.32, abs(panel.x)))
+          *(1.0 - smoothstep(0.12, 0.18, abs(panel.y)));
+        vec2 dial = vec2(abs(panel.x) - 0.176, panel.y - 0.075);
         float dialHalo = exp(-dot(dial, dial)*1320.0) * panelMask;
         vec3 cabin = vec3(0.018, 0.016, 0.013)
           + panelMask*vec3(0.023, 0.020, 0.016)
@@ -357,13 +357,13 @@ function glassMaterial(envCube, dirt, sunDirection) {
         vec2 echo = dial + vec2(wedge, 0.012);
         cabin += vec3(0.22,0.115,0.04)*exp(-dot(echo,echo)*720.0)*panelMask*uGlow;
         float rim = seal*seal*(0.28+0.72*fres);
-        vec3 col = vec3(0.011,0.035,0.031)*rim + refl*fres + cabin*(0.06*uInside);
+        vec3 col = vec3(0.011,0.035,0.031)*rim + (1.0-uInside)*(vec3(0.014,0.024,0.032)+env*0.15) + refl*fres + cabin*(0.06*uInside);
         col += dustCol*(film + speck)*(0.042 + 0.07*uSunVis + glare*0.42);
         col += vec3(1.0, 0.91, 0.77)*scratches*(0.004 + glare*0.16 + fres*0.028);
-        float a = clamp(fres*(1.0 - 0.45*uInside) + film*0.16 + rim*0.28 + speck*0.24, 0.0, 0.97);
+        float a = clamp((1.0-uInside)*0.32 + fres*(1.0 - 0.45*uInside) + film*0.16 + rim*0.28 + speck*0.24, 0.0, 0.97);
         vec2 breaks = texture(uCracks,vUv).rg;
         float fracture = dot(breaks,smoothstep(vec2(0.33,0.65),vec2(0.42,0.75),vec2(uDamage)));
-        fracture *= step(0.99,abs(localN.z)) * (1.0-step(0.005,abs(vL.z+2.51)));
+        fracture *= step(0.72,abs(localN.z)) * (1.0-step(0.005,abs(vL.z+3.32-(vL.y-0.24)*1.38/1.749)));
         col += fracture*(vec3(0.13,0.135,0.125)+0.045*glare);
         a += (1.0-a)*fracture*0.49;
         o = vec4(col, a);
@@ -476,7 +476,18 @@ export function buildAircraft(renderer, envCube, quality, sunDirection) {
       strut(P(A, 'a', s), P(B, 'a', s), 0.056, 0.05); strut(P(A, 'c', s), P(B, 'c', s), 0.062, 0.052);
       if (!open) strut(P(A, 'b', s), P(B, 'b', s));
     }
-    const R3 = RINGS[3], lo = v3(NOSE.lo[0] * s, NOSE.lo[1], NOSE.z), hi = v3(NOSE.hi[0] * s, NOSE.hi[1], NOSE.z);
+    const R3 = RINGS[3], lo = v3(NOSE.lo[0] * s, NOSE.lo[1], NOSE.z), hi = v3(NOSE.hi[0] * s, NOSE.hi[1], NOSE.brow);
+    // Chine from the shoulder to the prow.
+    for (const [a,b] of [[P(RINGS[1],'b',s),P(RINGS[2],'b',s)],
+      [P(RINGS[2],'b',s),P(R3,'b',s)], [P(R3,'b',s),lo]]) {
+      strut(a,b,0.036,0.036);
+    }
+    strut(P(RINGS[1],'c',s),P(RINGS[2],'b',s),0.051,0.049);
+    for (let i=0;i<3;i++) {
+      const a=P(RINGS[i],'a',s), b=P(RINGS[i+1],'a',s);
+      kit.beam('hull',a,b,0.154,0.085,v3(s,0,0),0.014);
+      kit.beam('hullDark',a.clone().add(v3(0,-0.11,0)),b.clone().add(v3(0,-0.11,0)),0.064,0.10,v3(s,0,0),0.01);
+    }
     // quarter panes between the last ring and the pillar
     pane([P(R3, 'a', s), lo, hi, P(R3, 'b', s)], false);
     pane([P(R3, 'b', s), hi, P(R3, 'c', s)], false);
@@ -508,11 +519,11 @@ export function buildAircraft(renderer, envCube, quality, sunDirection) {
   }
   // roof lights and the windscreen itself
   // A single roof pane keeps both the overhead sightline and the seal continuous.
-  pane([P(RINGS[1], 'c', -1), P(RINGS[1], 'c', 1), v3(NOSE.hi[0], NOSE.hi[1], NOSE.z), v3(-NOSE.hi[0], NOSE.hi[1], NOSE.z)]);
-  pane([v3(-NOSE.lo[0], NOSE.lo[1], NOSE.z), v3(NOSE.lo[0], NOSE.lo[1], NOSE.z), v3(NOSE.hi[0], NOSE.hi[1], NOSE.z), v3(-NOSE.hi[0], NOSE.hi[1], NOSE.z)]);
+  pane([P(RINGS[1], 'c', -1), P(RINGS[1], 'c', 1), v3(NOSE.hi[0], NOSE.hi[1], NOSE.brow), v3(-NOSE.hi[0], NOSE.hi[1], NOSE.brow)]);
+  pane([v3(-NOSE.lo[0], NOSE.lo[1], NOSE.z), v3(NOSE.lo[0], NOSE.lo[1], NOSE.z), v3(NOSE.hi[0], NOSE.hi[1], NOSE.brow), v3(-NOSE.hi[0], NOSE.hi[1], NOSE.brow)]);
   for (const r of [RINGS[0], RINGS[1]]) strut(P(r, 'c', -1), P(r, 'c', 1), 0.135, 0.092);
-  const browL = v3(-NOSE.hi[0], NOSE.hi[1], NOSE.z);
-  const browR = v3(NOSE.hi[0], NOSE.hi[1], NOSE.z);
+  const browL = v3(-NOSE.hi[0], NOSE.hi[1], NOSE.brow);
+  const browR = v3(NOSE.hi[0], NOSE.hi[1], NOSE.brow);
   strut(browL, browR, 0.061, 0.052);
   kit.beam('trim', browL.clone().add(v3(0.017, -0.027, 0.036)),
     browR.clone().add(v3(-0.017, -0.027, 0.036)), 0.015, 0.011, v3(0, 0, 1), 0.003);
@@ -714,8 +725,39 @@ export function buildAircraft(renderer, envCube, quality, sunDirection) {
     // two rotary knobs
     for (const x of [-0.118, 0.118]) { kit.cyl('black', 0.014, 0.016, 0.018, x, -0.105, 0.094, Math.PI / 2, 0, 0, 14); kit.box('steel', 0.003, 0.012, 0.002, x, -0.099, 0.1035); }
   });
+  // Twin banks angled in toward the pilot. A gauge on each bank
+  // reports wing sweep and brake load without a separate HUD.
+  const bankNeedles = [];
+  for (const side of [-1,1]) {
+    const bank = panelM.clone().multiply(M(side*0.426,-0.067,0.076,-0.15,-side*0.39,0));
+    kit.with(bank, () => {
+      kit.box('frame',0.223,0.301,0.161,0,0,0,0,0,0,0.022);
+      kit.box('panel',0.209,0.274,0.036,0,0,0.077,0,0,0,0.009);
+      kit.box('black',0.177,0.123,0.012,0,0.048,0.096,0,0,0,0.005);
+      kit.box('leatherB',0.218,0.022,0.21,0,0.142,0.018,0,0,0,0.009);
+      for (const x of [-0.09,0.09]) for(const y of [-0.116,0.116])
+        kit.cyl('steel',0.006,0.006,0.008,x,y,0.096,Math.PI/2,0,0,6);
+      for(let j=0;j<11;j++){
+        const t=(j-5)*0.36;
+        kit.box(j>8?'red':'trim',0.003,j%2?0.009:0.016,0.003,
+          Math.sin(t)*0.053,0.042+Math.cos(t)*0.053,0.104,0,0,-t);
+      }
+      kit.decal('atlas',0.082,0.018,0,-0.026,0.096,atlas.placards[side>0?'DAMPER':'WING LOCK']);
+      for(let j=-1;j<=1;j++){
+        const x=j*0.056;
+        kit.cyl('steel',0.021,0.022,0.009,x,-0.078,0.1,Math.PI/2,0,0,12);
+        kit.cyl(j===1&&side<0?'red':'black',0.015,0.019,0.029,x,-0.078,0.115,Math.PI/2,0,0,12);
+        kit.box('trim',0.003,0.014,0.002,x,-0.073,0.13,0,0,j*0.49);
+      }
+      kit.tube('steel',[v3(side*0.095,-0.12,0.03),v3(side*0.13,-0.11,0.129),
+        v3(side*0.13,0.10,0.129),v3(side*0.095,0.115,0.03)],0.009,8,18);
+    });
+    const hub = new THREE.Group(); hub.applyMatrix4(bank.clone().multiply(M(0,0.042,0.108))); body.add(hub);
+    const hand = new THREE.Mesh(new THREE.BoxGeometry(0.005,0.054,0.003).translate(0,0.019,0),mats.lampA);
+    hub.add(hand); bankNeedles.push(hand);
+  }
   // pedestal and knee panel
-  kit.box('frame', 0.155, 0.60, 0.13, 0, 0.33, -1.50, -0.08, 0, 0, 0.014);
+  kit.box('frame', 0.155, 0.60, 0.13, 0, 0.33, -1.34, -0.08, 0, 0, 0.014);
   kit.box('panel', 0.232, 0.029, 0.39, 0, 0.028, -1.27, 0, 0, 0, 0.007);
   kit.box('panel', 0.192, 0.325, 0.018, 0, 0.265, -1.21, 0.22, 0, 0, 0.008);
   for (const s of [-1, 1]) {
@@ -787,7 +829,7 @@ export function buildAircraft(renderer, envCube, quality, sunDirection) {
     kit.box('red', 0.05, 0.03, 0.12, 0, -0.045, 0.36, 0, 0, 0, 0.01); kit.decal('atlas', 0.09, 0.025, 0, -0.0355, 0.28, atlas.placards.RELEASE, Math.PI / 2, 0, Math.PI);
   });
   // standby compass clamped to the new brow
-  kit.box('black', 0.101, 0.034, 0.056, 0, NOSE.hi[1] - 0.045, NOSE.z + 0.028, 0, 0, 0, 0.009);
+  kit.box('black', 0.101, 0.034, 0.056, 0, NOSE.hi[1] - 0.045, NOSE.brow + 0.028, 0, 0, 0, 0.009);
 
   // ---------------------------------------------------------------- pedals (static frames) and controls (dynamic)
   const pedals = [];
@@ -868,10 +910,10 @@ export function buildAircraft(renderer, envCube, quality, sunDirection) {
 
   // ---------------------------------------------------------------- aft fuselage
   // rounded sections (superellipse), many stations: a smooth tapering boom rather than a folded box
-  const NSEC = 20;
-  const sec = (z, w, yt, yb) => { const cy = (yt + yb) / 2, hh = (yt - yb) / 2, o = []; const S = (v) => Math.sign(v) * Math.pow(Math.abs(v), 0.6);
+  const NSEC = 12;
+  const sec = (z, w, yt, yb) => { const cy = (yt + yb) / 2, hh = (yt - yb) / 2, o = []; const S = (v) => Math.sign(v) * Math.pow(Math.abs(v), 0.81);
     for (let k = 0; k < NSEC; k++) { const t = ((k + 0.5) / NSEC) * Math.PI * 2; o.push(v3(w * S(Math.sin(t)), cy + hh * S(Math.cos(t)), z)); } return o; };
-  const keys = [[1.0, 1.24, 1.94, -0.30], [2.3, 1.32, 2.12, -0.36], [4.3, 1.16, 2.06, -0.26], [6.2, 0.74, 1.78, 0.12], [8.3, 0.40, 1.50, 0.58], [10.4, 0.15, 1.30, 0.94]];
+  const keys = [[1.0, 1.24, 1.94, -0.30], [2.3, 1.48, 2.22, -0.48], [4.6, 1.38, 2.13, -0.42], [6.1, 0.95, 1.77, -0.03], [8.4, 0.49, 1.49, 0.53], [11.9, 0.14, 1.32, 1.04]];
   const aft = [];
   for (let i = 0; i < keys.length - 1; i++) {
     const p0 = keys[Math.max(0, i - 1)], p1 = keys[i], p2 = keys[i + 1], p3 = keys[Math.min(keys.length - 1, i + 2)];
@@ -884,7 +926,7 @@ export function buildAircraft(renderer, envCube, quality, sunDirection) {
   { const e = aft[aft.length - 1]; for (let i = 1; i < NSEC - 1; i++) kit.poly('hull', [e[0], e[i], e[i + 1]], v3(0, 1.1, 20)); }
   // frames standing proud of the skin, and stringers along the boom
   for (const zi of [2, 5, 8, 11, 14, 17]) { const r = aft[zi]; for (let k = 0; k < NSEC; k++) kit.beam('hullDark', r[k], r[(k + 1) % NSEC], 0.07, 0.03, v3(0, 1.1, r[k].z).sub(r[k]).normalize(), 0.006, -0.012); }
-  for (const k of [2, 7, 12, 17]) for (let i = 0; i < aft.length - 1; i++) kit.beam('hullDark', aft[i][k], aft[i + 1][k], 0.045, 0.025, v3(0, 1.1, aft[i][k].z).sub(aft[i][k]).normalize(), 0.004, -0.01);
+  for (const k of [1,4,7,10]) for (let i = 0; i < aft.length - 1; i++) kit.beam('hullDark', aft[i][k], aft[i + 1][k], 0.045, 0.025, v3(0, 1.1, aft[i][k].z).sub(aft[i][k]).normalize(), 0.004, -0.01);
   // collar where the canopy meets the fuselage
   { const r = RINGS[0]; const col = [v3(r.c[0], r.c[1], 0.99), v3(r.b[0], r.b[1], 0.99), v3(r.a[0], r.a[1], 0.99), v3(r.ch[0], r.ch[1], 0.99), v3(r.k[0], r.k[1], 0.99)];
     for (const s of [1, -1]) for (let i = 0; i < col.length - 1; i++) kit.beam('hullDark', col[i].clone().multiply(v3(s, 1, 1)), col[i + 1].clone().multiply(v3(s, 1, 1)), 0.09, 0.05, v3(-s, 0.2, 0), 0.01, -0.035);
@@ -894,32 +936,66 @@ export function buildAircraft(renderer, envCube, quality, sunDirection) {
   kit.box('hullDark', 0.36, 0.1, 0.9, 0, 2.26, 1.8, 0.05, 0, 0, 0.03);
   kit.cyl('steel', 0.006, 0.012, 0.9, 0, 2.6, 5.0, -0.3, 0, 0, 6); kit.cyl('steel', 0.004, 0.008, 0.5, 0.15, 2.45, 4.3, -0.4, 0, 0.2, 6);
   for (const s of [1, -1]) {
-    kit.box('hullDark', 0.16, 0.6, 1.3, s * 1.27, 1.0, 3.6, 0, s * 0.08, 0, 0.04);
-    for (let i = 0; i < 9; i++) kit.box('exhaust', 0.03, 0.5, 0.06, s * 1.355, 1.0, 3.08 + i * 0.13, 0, s * 0.6, 0, 0.004);
-    kit.box('hullDark', 0.22, 0.32, 0.7, s * 1.22, 1.55, 1.45, 0, -s * 0.2, 0, 0.06); kit.box('exhaust', 0.14, 0.24, 0.03, s * 1.3, 1.55, 1.1, 0, -s * 0.2, 0);
-    // tail fins, canted
-    const fin = new THREE.Shape(); fin.moveTo(0, 0); fin.lineTo(1.5, 0); fin.lineTo(1.75, 1.25); fin.lineTo(1.25, 1.3); fin.closePath();
-    const fg = new THREE.ExtrudeGeometry(fin, { depth: 0.05, bevelEnabled: true, bevelSize: 0.012, bevelThickness: 0.012, bevelSegments: 1 });
-    kit.push('hull', fg, M(s * 0.3, 1.36, 8.6, 0, -Math.PI / 2, 0).multiply(M(0, 0, 0, s * 0.5, 0, 0)));
-    kit.box('hull', 1.3, 0.04, 0.6, s * 0.85, 1.12, 9.5, 0, s * 0.25, s * 0.12, 0.01);
+    // Deep shoulder inlets and a stepped, slotted engine shroud.
+    const pod = [[0.41,1.04,1.15,0.08,0.20],[1.32,1.29,1.02,0.39,0.77],
+      [2.18,1.39,0.95,0.44,0.83],[4.58,1.30,1.00,0.40,0.72],
+      [5.63,1.01,1.06,0.35,0.51],[6.22,0.92,1.09,0.23,0.36]];
+    const sections=pod.map(([z,x,y,w,h])=>sec(z,w,y+h,y-h).map(p=>p.add(v3(s*x,0,0))));
+    kit.loft('hull',sections);
+    for(const ring of [sections[0],sections.at(-1)]) {
+      const out=v3(s*1.05,1.1,ring===sections[0]?-10:15);
+      for(let j=1;j<ring.length-1;j++) kit.poly('exhaust',[ring[0],ring[j],ring[j+1]],out);
+      ring.forEach((p,i)=>kit.beam('steel',p,ring[(i+1)%NSEC],0.052,0.052,v3(0,0,1),0.007));
+    }
+    for (let i=0;i<13;i++) {
+      const z=2.22+i*0.166;
+      kit.box('exhaust',0.14,0.67,0.125,s*(1.77-i*0.009),1.05,z,0.26,0,0,0.012);
+      kit.box('hullDark',0.12,0.71,0.038,s*(1.82-i*0.009),1.05,z-0.06,0.26,s*0.28,0,0.007);
+    }
+    for (let i=0;i<5;i++) kit.box('steel',0.38,0.026,0.055,s*0.92,0.89+i*0.093,6.23,0.27);
+    kit.beam('hullDark',v3(s*1.53,0.53,1.16),v3(s*1.54,0.51,4.78),0.16,0.21,v3(s,0,0),0.028);
+    kit.beam('hull',v3(s*1.39,1.71,1.34),v3(s*1.37,1.57,5.34),0.28,0.27,v3(s,0,0),0.042);
+    // Scissored tail planes swept back from a narrow, articulated boom.
+    for(const sign of [-1,1]){
+      const base=v3(s*0.31,1.04+sign*0.13,9.18);
+      const tip=v3(s*(sign>0?1.54:0.98),1.14+(sign>0?1.62:-1.15),11.56);
+      const chord=(p,len,w)=>[v3(-w,0,0),v3(w,0,0),v3(w*0.25,0,len),v3(-w*0.25,0,len)].map(v=>v.add(p));
+      const rings=[chord(base,2.16,0.095),chord(tip,0.52,0.036)];
+      kit.loft('hull',rings);
+      kit.poly('hullDark',rings[1],tip.clone().add(v3(s,sign,0)));
+      kit.beam('hullDark',base,tip,0.074,0.097,v3(s,0,0),0.012);
+      kit.beam('steel',base.clone().add(v3(0,0,1.68)),tip.clone().add(v3(0,0,0.38)),0.035,0.045,v3(s,0,0),0.005);
+    }
     // step, hand hold and steps on the side
     kit.box('steel', 0.1, 0.02, 0.3, s * 1.2, 0.05, 0.3); kit.tube('steel', [v3(s * 1.25, 0.85, 1.25), v3(s * 1.31, 0.9, 1.3), v3(s * 1.31, 1.25, 1.3), v3(s * 1.25, 1.3, 1.25)], 0.012, 6, 16);
-    kit.decal('atlas', 0.5, 0.045, s * 1.345, 1.42, 3.7, atlas.rects.hazard, 0, s * Math.PI / 2, 0);
+    kit.decal('atlas', 0.5, 0.045, s * 1.75, 1.43, 3.7, atlas.rects.hazard, 0, s * Math.PI / 2, 0);
     kit.decal('atlas', 0.2, 0.055, s * 1.165, 0.3, -0.1, atlas.placards['NO STEP'], 0, s * Math.PI / 2 + 0.09 * -s, 0);
   }
-  kit.box('hull', 0.05, 0.9, 1.5, 0, 0.55, 9.2, 0.45, 0, 0, 0.012);   // ventral fin
-  // landing gear: two sprung main legs and a tail skid, with pads
+  // Four folding outriggers. The hinge is at the shoulder and the pads
+  // settle at y=-1.2 in body space, matching the physics contact plane.
   const gearLegs = [];
-  for (const s of [1, -1]) {
-    kit.tube('steel', [v3(s * 0.7, -0.2, 0.2), v3(s * 1.2, -0.75, 0.0), v3(s * 1.35, -1.12, -0.1)], 0.04, 8, 12);
-    kit.tube('steel', [v3(s * 0.7, -0.2, 1.6), v3(s * 1.1, -0.7, 0.5), v3(s * 1.3, -1.05, 0.0)], 0.025, 6, 12);
-    kit.box('hullDark', 0.3, 0.07, 1.0, s * 1.36, -1.16, -0.1, 0, 0, 0, 0.03);
-    kit.cyl('rubber', 0.05, 0.05, 0.3, s * 1.0, -0.55, 0.1, 0, 0, s * 0.9, 10);
+  for(const side of [-1,1]) for(const aftPair of [false,true]){
+    const hinge=new THREE.Group(), leg=new Kit();
+    hinge.position.set(side*(aftPair?0.85:0.82),0.16,aftPair?4.92:0.12);
+    body.add(hinge);
+    const knee=v3(side*0.89,-0.46,0.16), foot=v3(side*1.12,-1.25,-0.14);
+    leg.beam('hullDark',v3(0,0,0),knee,0.25,0.18,v3(0,0,1),0.031);
+    leg.beam('hullDark',knee,foot,0.136,0.137,v3(0,0,1),0.018);
+    leg.beam('steel',v3(0,-0.1,0.65),foot,0.085,0.085,v3(0,0,1),0.016);
+    leg.beam('hullDark',v3(0,-0.1,0.65),foot.clone().lerp(v3(0,-0.1,0.65),0.39),0.14,0.14,v3(0,0,1),0.023);
+    for(const p of [knee,foot])leg.cyl('steel',0.113,0.113,0.215,p.x,p.y,p.z,Math.PI/2,0,0,12);
+    leg.box('hullDark',0.39,0.12,1.04,foot.x,-1.30,foot.z,0,0,0,0.043);
+    leg.box('steel',0.37,0.104,0.32,foot.x,-1.245,foot.z-0.59,0.47,0,0,0.022);
+    leg.build(mats,hinge); gearLegs.push(hinge);
   }
-  kit.tube('steel', [v3(0, 0.3, 6.6), v3(0, -0.4, 7.2), v3(0, -0.95, 7.5)], 0.035, 8, 10); kit.box('hullDark', 0.2, 0.06, 0.6, 0, -1.0, 7.5, 0, 0, 0, 0.025);
+  // Armoured cradle for the chin turret.
+  kit.cyl('hullDark',0.44,0.32,0.24,0,-0.154,-2.65,0,0,0,16);
+  kit.cyl('steel',0.33,0.34,0.057,0,-0.272,-2.65,0,0,0,16);
+  for(const s of [-1,1]) kit.beam('hull',v3(s*0.48,0.04,-1.71),v3(s*0.23,-0.19,-2.89),0.19,0.15,v3(s,0,0),0.025);
   // belly details
   kit.box('hullDark', 0.7, 0.12, 1.6, 0, -0.38, 1.6, 0, 0, 0, 0.04); kit.cyl('lampR', 0.04, 0.04, 0.03, 0, -0.46, 1.0, 0, 0, 0, 12);
-  for (const z of [2.0, 2.9, 3.8]) for (const s of [1, -1]) {
+  const stations = [1.45, 2.48, 3.51, 4.54];
+  for (const z of stations) for (const s of [1, -1]) {
     // wing hubs
     kit.cyl('hullDark', 0.3, 0.34, 0.5, s * 1.02, 2.0, z, 0, 0, Math.PI / 2 + s * 0.12, 20);
     kit.torus('steel', 0.31, 0.03, s * 1.27, 2.03, z, 0, Math.PI / 2, 0); kit.cyl('steel', 0.14, 0.2, 0.2, s * 1.34, 2.04, z, 0, 0, Math.PI / 2, 16);
@@ -961,7 +1037,7 @@ export function buildAircraft(renderer, envCube, quality, sunDirection) {
   // ---------------------------------------------------------------- wings
   // Each wing is a real, solid, flexing blade: a stiff leading spar with a membrane that twists and lags toward the tip,
   // re-shaped every frame. A light trailing echo stands in for shutter smear without hiding the blade.
-  const WL = 10.4, NS = 18, NC = 5;
+  const WL = 12.1, NS = 18, NC = 5;
   // a long, straight, parallel-sided blade: narrow neck at the root, chamfered square tip
   const lead = (x) => 0.10 + 0.20 * Math.min(1, Math.max(0, (x - 0.5) / 0.7)) - 0.16 * Math.max(0, (x - (WL - 0.35)) / 0.35);
   const trail = (x) => -0.10 - 0.24 * Math.min(1, Math.max(0, (x - 0.5) / 0.9)) + 0.10 * Math.max(0, (x - (WL - 0.35)) / 0.35);
@@ -1028,7 +1104,7 @@ export function buildAircraft(renderer, envCube, quality, sunDirection) {
   ghostMat.transparent = true; ghostMat.opacity = 0.13; ghostMat.depthWrite = false; ghostMat.side = THREE.DoubleSide;
   const wings = [];
   const NG = Math.min(3, quality.wingGhosts);
-  [[1, 2.0, 0], [-1, 2.0, 0], [1, 2.9, 1], [-1, 2.9, 1], [1, 3.8, 2], [-1, 3.8, 2]].forEach(([s, z, rear]) => {
+  stations.forEach((z,rear) => { for (const s of [-1,1]) {
     const hub = new THREE.Group(); hub.position.set(s * 1.36, 2.04, z); hub.scale.x = s; body.add(hub);
     const piv = new THREE.Group(); hub.add(piv);
     const blades = [];
@@ -1039,7 +1115,7 @@ export function buildAircraft(renderer, envCube, quality, sunDirection) {
     }
     const rt = new THREE.Mesh(rootG, mats.steel); rt.castShadow = true; piv.add(rt);
     wings.push({ hub, piv, blades, rear, s, rt });
-  });
+  }});
 
   // Sand bounce enters low through the right side glass. Place it off-axis so
   // the pedals, grip collars and instrument edges catch the light independently.
@@ -1050,27 +1126,38 @@ export function buildAircraft(renderer, envCube, quality, sunDirection) {
   const glow = new THREE.PointLight(0xffac63, 0.025, 0.72, 2);
   glow.position.set(0, 0.72, -1.24); body.add(glow);
 
-  let phase = 0;
+  let phase = 0, extension = 0;
   const qa = new THREE.Quaternion(), ea = new THREE.Euler();
   function update(dt, s) {
-    // wings: a stroke you can follow by eye, quickening with power
-    const hz = s.beat * 0.5 + 0.7 * Math.min(1, s.beat);
+    const brake = s.brake || 0;
+    const gearTarget = 1-THREE.MathUtils.smoothstep(s.agl + Math.min(0,s.vs)*1.5,3,14);
+    extension += THREE.MathUtils.clamp(gearTarget-extension,-dt*1.45,dt*1.45);
+    for(const hinge of gearLegs){
+      hinge.rotation.x = -(1-extension)*1.53;
+      hinge.rotation.y = -Math.sign(hinge.position.x)*(1-extension)*0.67;
+      hinge.visible = extension>0.001;
+    }
+    const hz = s.beat;
     const step = dt * hz * Math.PI * 2;
     phase += step;
-    const amp = 0.16 + 0.30 * s.power, sweep = s.sweep;
+    const amp = Math.min(0.114 + 0.27*s.power, 0.26 + s.agl*0.046);
+    const sweep = s.sweep;
+    ghostMat.opacity = 0.145*(1-sweep)*Math.min(1,hz*0.22);
     for (const w of wings) {
       w.piv.rotation.order = 'YZX';
-      w.piv.rotation.set(0, [0.30, -0.02, -0.34][w.rear] - sweep * [0.55, 0.8, 1.0][w.rear], 0);
+      w.piv.rotation.set(0, THREE.MathUtils.lerp(0.24-w.rear*0.177,-1.262-w.rear*0.085,sweep), 0);
       for (let i = 0; i < w.blades.length; i++) {
         const b = w.blades[i];
-        const ph = phase - i * step * 0.5 + w.rear * 2.094;
-        const k = 1 - sweep * 0.7;
-        const flap = (0.09 + amp * Math.sin(ph)) * k;
+        b.m.visible = i===0 || ghostMat.opacity>0.035;
+        if (!b.m.visible) continue;
+        const ph = phase - i * Math.min(0.46,hz*0.062) + w.rear * Math.PI*0.83;
+        const k = 1 - sweep * 0.94;
+        const flap = (0.095 + amp * Math.sin(ph) + brake*0.31) * k + (w.rear-1.5)*0.034*sweep;
         const bend = amp * 0.14 * Math.sin(ph - 1.15) * k;                  // the tip arrives late, as a flexible blade does
-        const twist = 0.34 * Math.cos(ph) * (0.4 + 0.6 * s.power) * k - 0.10 * s.fwd;
+        const twist = 0.34 * Math.cos(ph) * (0.4 + 0.6 * s.power) * k - 0.10 * s.fwd + brake*0.91;
         poseWing(b.g, flap, bend, twist);
         if (i === 0) w.rt.rotation.z = flap;
-        b.m.visible = i === 0 || hz > 2.2;
+
       }
     }
     // needles (canvas angle a -> mesh rotation -a)
@@ -1080,6 +1167,8 @@ export function buildAircraft(renderer, envCube, quality, sunDirection) {
     ea.set(s.pitch, 0, s.roll, 'YXZ'); qa.setFromEuler(ea).invert();
     ball.quaternion.copy(qa);
     ball.rotateY(Math.PI / 2);
+    bankNeedles[0].rotation.z = 1.8 - 3.6*s.sweep;
+    bankNeedles[1].rotation.z = 1.8 - 3.6*(s.brake || 0);
     mfd.update(dt, s);
     // controls
     stickR.rotation.set(s.inPitch * 0.14 - s.inRoll * 0.05, 0, 0);

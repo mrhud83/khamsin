@@ -64,7 +64,9 @@ export class Sound {
     set(this.wh1.frequency, 260 + 420 * p); set(this.wh2.frequency, 263 + 426 * p); set(this.whF.frequency, 700 + 900 * p);
     set(this.whG.gain, (0.012 + 0.03 * p) * alive);
     const v = Math.min(1, s.speed / 110);
-    set(this.windF.frequency, 240 + 900 * v); set(this.windG.gain, 0.02 + 0.55 * v * v * (inside ? 0.7 : 1));
+    const flare = (s.brake || 0) * Math.min(1,v*3.3);
+    set(this.windF.frequency, 240 + 900*v + 460*flare);
+    set(this.windG.gain, 0.02 + (0.55*v*v + 0.28*flare)*(inside ? 0.7 : 1));
     const wash = Math.max(0,1-s.agl/34)*Math.min(1,s.beat/5)*alive;
     set(this.washG.gain, wash*(0.32+0.38*v));
     set(this.gritG.gain, (inside ? 0.085 : 0.14)*s.grit*(0.4+v));

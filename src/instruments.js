@@ -145,8 +145,8 @@ export class Mfd {
     g.fillText('AGL ' + String(Math.round(s.agl)).padStart(4, ' '), 244, 78);
     g.fillText('IAS ' + String(Math.round(s.speed)).padStart(4, ' '), 244, 104);
     g.fillText('BEAT ' + s.beat.toFixed(1), 244, 130);
-    g.fillStyle = s.terrainAlert ? '#ff5a3a' : s.charge || s.surge ? '#99f4cd' : dim;
-    g.fillText(s.terrainAlert ? 'PULL UP' : s.surge ? 'SURGE' : s.charge >= 1 ? 'DASH READY' :
+    g.fillStyle = s.terrainAlert ? '#ff5a3a' : s.brake > 0.2 ? am : s.charge || s.surge ? '#99f4cd' : dim;
+    g.fillText(s.terrainAlert ? 'PULL UP' : s.brake > 0.2 ? 'BRAKE' : s.surge ? 'SURGE' : s.charge >= 1 ? 'DASH READY' :
       s.charge ? 'SKIM ' + Math.floor(s.charge * 100) + '%' : 'TERRAIN', 244, 164);
     g.fillStyle = s.assist ? am : dim; g.fillText('STAB ' + (s.assist ? 'ON' : 'OFF'), 244, 190);
     // heading tape

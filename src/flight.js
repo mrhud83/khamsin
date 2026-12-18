@@ -22,9 +22,9 @@ export class Flight {
     this.quat.setFromEuler(_e.set(0, heading, 0, 'YXZ'));
     this.vel.set(0, 0, -33).applyQuaternion(this.quat); this.rates.set(0, 0, 0);
     this.charge = this.surge = this.terrainAlert = 0;
-    this.dashHeld = false;
+    this.dashHeld = false; this.brake = 0;
     this.power = 0.45; this.beat = 7; this.sweep = 0; this.onGround = false; this.crashed = false; this.crashT = 0;
-    this.pitch = 0; this.roll = 0; this.heading = heading; this.vs = 0; this.speed = 33; this.agl = this.pos.y - this.ground(x, z); this.fwdSpeed = 33; this.hardLanding = 0;
+    this.pitch = 0; this.roll = 0; this.heading = heading; this.vs = 0; this.speed = 33; this.agl = this.pos.y - GEAR - this.ground(x, z); this.fwdSpeed = 33; this.hardLanding = 0;
   }
   updateSkim(dt, dash) {
     if (this.crashed || this.onGround) {
@@ -78,15 +78,17 @@ export class Flight {
     q.multiply(_dq).normalize();
 
     // lift from the wing beat
-    const boost = inp.boost;
-    const vsT = inp.lift * 15 + (this.assist ? this.fwdSpeed * Math.sin(this.pitch) * 0.85 : 0);
+    this.brake = THREE.MathUtils.damp(this.brake, inp.brake ? 1 : 0, 6, dt);
+    if (inp.brake) this.surge = 0;
+    const boost = inp.brake ? 0 : inp.boost;
+    const vsT = inp.lift * 15 + (this.assist ? this.fwdSpeed * Math.sin(this.pitch) * 0.85 * (1 - this.brake) : 0);
     let a = (G + (vsT - this.vel.y) * 1.5) / Math.max(_u.y, 0.4);
     if (this.onGround && inp.lift <= 0) a = Math.min(a, 2.0);
     a = clamp(a, 0, 26);
     this.power += (a / 26 - this.power) * Math.min(1, dt * 3.5);
     const beatT = this.onGround && inp.lift <= 0 ? 0.8 : 3.5 + 8.5 * this.power;
     this.beat += (beatT - this.beat) * Math.min(1, dt * 2.5);
-    this.sweep += ((boost > 0 ? 0.8 : fast * 0.35) - this.sweep) * Math.min(1, dt * 1.5);
+    this.sweep += ((Math.max(boost*0.97, this.surge, fast*0.28)*(1-this.brake)) - this.sweep) * Math.min(1, dt * 3.8);
     _a.copy(_u).multiplyScalar(26 * this.power);
     _a.y -= G;
     _a.addScaledVector(_f, boost * 15 + this.surge * 32);
@@ -94,6 +96,10 @@ export class Flight {
     _qi.copy(q).invert(); _vb.copy(this.vel).applyQuaternion(_qi);
     _vb.set(-0.022 * _vb.x * Math.abs(_vb.x) - 0.25 * _vb.x, -0.012 * _vb.y * Math.abs(_vb.y) - 0.1 * _vb.y, -0.0017 * _vb.z * Math.abs(_vb.z) - 0.035 * _vb.z);
     _a.add(_vb.applyQuaternion(q));
+    // Broadside wings dissipate horizontal velocity while retaining lift.
+    const drag = this.brake * Math.min(1.85, 19 / Math.max(1, Math.hypot(this.vel.x,this.vel.z)));
+    _a.x -= this.vel.x * drag;
+    _a.z -= this.vel.z * drag;
     this.accelBody.copy(_a).applyQuaternion(_qi);
     this.vel.addScaledVector(_a, dt);
     this.pos.addScaledVector(this.vel, dt);

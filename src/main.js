@@ -47,7 +47,7 @@ addEventListener('resize', () => { needsResize = true; });
 
 // ------------------------------------------------------------------ input
 const keys = {};
-const inp = { pitch: 0, roll: 0, yaw: 0, lift: 0, boost: 0 };
+const inp = { pitch: 0, roll: 0, yaw: 0, lift: 0, boost: 0, brake: 0 };
 const look = { yaw: 2.5, pitch: 0.16, tyaw: 2.5, tpitch: 0.16 };
 const cameraSelect = $('scene-camera'), lensSelect = $('scene-lens');
 const cameraViews = [...cameraSelect.options].map((option) => option.value);
@@ -61,7 +61,7 @@ let view = 'chase', started = false, paused = false;
 const fire = { mg: false, cannon: false, mouseMg: false, mouseCannon: false, btnMg: false, btnCannon: false };
 let combat = null, recorder = null;
 let exposureEV = 0;
-const touch = { l: null, r: null, lx: 0, ly: 0, rx: 0, ry: 0, up: 0, down: 0, boost: 0 };
+const touch = { l: null, r: null, lx: 0, ly: 0, rx: 0, ry: 0, up: 0, down: 0, boost: 0, brake: 0 };
 addEventListener('keydown', (e) => {
   if (e.repeat || !started) return;
   if (e.code === 'KeyG') { toggleScene(); return; }
@@ -99,7 +99,7 @@ function toggleScene(open = $('scene-panel').hidden) {
   releasePointer();
   for (const code in keys) keys[code] = false;
   touch.l = touch.r = null;
-  touch.lx = touch.ly = touch.up = touch.down = touch.boost = 0;
+  touch.lx = touch.ly = touch.up = touch.down = touch.boost = touch.brake = 0;
   $('knob').style.transform = '';
   for (const k in fire) fire[k] = false;
   $('bGun').classList.remove('on'); $('bCannon').classList.remove('on');
@@ -170,7 +170,7 @@ function bindTouch() {
   canvas.addEventListener('touchend',endLook);
   canvas.addEventListener('touchcancel',endLook);
   const hold = (id, key) => { const b = $(id); b.addEventListener('touchstart', (e) => { e.preventDefault(); touch[key] = 1; }, { passive: false }); const off = () => { touch[key] = 0; }; b.addEventListener('touchend', off); b.addEventListener('touchcancel', off); };
-  hold('bUp', 'up'); hold('bDown', 'down'); hold('bBoost', 'boost');
+  hold('bUp', 'up'); hold('bDown', 'down'); hold('bBoost', 'boost'); hold('bBrake','brake');
 }
 function bindFireButtons() {
   // pointer events cover touch and mouse; each button tracks its own pointers so both can be held at once
@@ -196,6 +196,8 @@ function readInput(dt) {
     r += dz(gp.axes[0] || 0); p += dz(gp.axes[1] || 0); y -= dz(gp.axes[2] || 0);
     l += (gp.buttons[7] ? gp.buttons[7].value : 0) - (gp.buttons[6] ? gp.buttons[6].value : 0); b = Math.max(b, gp.buttons[0] && gp.buttons[0].pressed ? 1 : 0);
   }
+  inp.brake = !!(k('KeyB') || touch.brake || gp?.buttons[3]?.pressed);
+  if (inp.brake) b = 0;
   inp.dash = b > 0;
   fire.mg = !!(keys.KeyJ || keys.Enter || fire.mouseMg || fire.btnMg || (gp && gp.buttons[5] && gp.buttons[5].pressed) || (gp && gp.buttons[2] && gp.buttons[2].pressed));
   fire.cannon = !!(keys.KeyK || fire.mouseCannon || fire.btnCannon || (gp && gp.buttons[4] && gp.buttons[4].pressed) || (gp && gp.buttons[1] && gp.buttons[1].pressed));
@@ -211,7 +213,8 @@ let chaseDist = 26;
 const chaseYaw = { v: 0 };
 const headOff = new THREE.Vector3(), headVel = new THREE.Vector3();
 let time = 0, cabinSun = 1, sunVis = 1;
-const cockpitLook = -0.086;
+const cockpitLook = -0.139;
+let inspect = 0;
 const pilotAngle = $('pilot-angle');
 const weather = $('weather');
 const tmpV = new THREE.Vector3(), tmpV2 = new THREE.Vector3(), tmpQ = new THREE.Quaternion(), tmpE = new THREE.Euler();
@@ -272,7 +275,7 @@ async function init() {
   acScene.add(craft.root);
   sunLight = new THREE.DirectionalLight(new THREE.Color().fromArray(TIME_OF_DAY.rim.color).multiplyScalar(1 / 2.7), 2.7 * Math.PI);
   sunLight.castShadow = true; sunLight.shadow.mapSize.set(quality.acShadow, quality.acShadow);
-  const sc = sunLight.shadow.camera; sc.left = -11; sc.right = 11; sc.top = 11; sc.bottom = -11; sc.near = 1; sc.far = 60; sc.updateProjectionMatrix();
+  const sc = sunLight.shadow.camera; sc.left = -15; sc.right = 15; sc.top = 15; sc.bottom = -15; sc.near = 1; sc.far = 60; sc.updateProjectionMatrix();
   sunLight.shadow.bias = -0.0006; sunLight.shadow.normalBias = 0.019; sunLight.shadow.radius = 1.6;
   acScene.add(sunLight); acScene.add(sunLight.target);
 
@@ -377,10 +380,12 @@ function simulate(dt) {
   if (!combat.downed && !combat.dead) flight.updateSkim(dt, inp.dash);
   else flight.surge = 0;
   acc += dt; const h = 1 / 120; let n = 0;
-  const beforeZ = flight.pos.z;
+  const beforeZ = flight.pos.z, beforeSweep = flight.sweep;
   const prevGround = flight.onGround, prevCrash = flight.crashed;
   while (acc >= h && n < 8) { flight.step(h, inp); acc -= h; n++; }
   if (n === 8) acc = 0;
+  if (beforeSweep < 0.88 && flight.sweep >= 0.88) sound.bump(0.54);
+  if (beforeSweep > 0.42 && flight.sweep <= 0.42) sound.bump(0.38);
   if (!flight.crashed && world.course.blocked(flight.pos,flight.pos,2.6)) flight.crash();
   if (!prevGround && flight.onGround) sound.bump(0.3 + flight.hardLanding);
   if (combat.runGate >= 0 && !flight.crashed) combat.checkGate(beforeZ);
@@ -411,12 +416,14 @@ function placeCameras(dt) {
     // Narrow displays see more of the overhead canopy. Re-aim that wider vertical
     // field over the nose while retaining the pilot's look and the aircraft's attitude.
     const portraitFraming = 1 - THREE.MathUtils.smoothstep(camC.aspect, 0.53, 1.05);
-    const pitch = look.pitch - 0.024 * portraitFraming;
-    tmpE.set(pitch, look.yaw, flight.rates.z * -0.02, 'YXZ'); tmpQ.setFromEuler(tmpE);
+    inspect = THREE.MathUtils.damp(inspect, keys.KeyI ? 1 : 0, 9, dt);
+    const pitch = THREE.MathUtils.lerp(look.pitch - 0.024 * portraitFraming,-0.436,inspect);
+    tmpE.set(pitch, look.yaw*(1-inspect), flight.rates.z * -0.02, 'YXZ'); tmpQ.setFromEuler(tmpE);
     camC.quaternion.copy(flight.quat).multiply(tmpQ);
     const landscapeFov = Number(pilotAngle.value) + flight.surge * 2;
     // Preserve peripheral glass on narrow screens.
-    camC.fov = THREE.MathUtils.lerp(landscapeFov,98 + (landscapeFov-74)*0.72,portraitFraming);
+    const wide = THREE.MathUtils.lerp(landscapeFov,98 + (landscapeFov-74)*0.72,portraitFraming);
+    camC.fov = THREE.MathUtils.lerp(wide, 36+48*portraitFraming, inspect);
   } else {
     // chase: yaw follows the aircraft with a soft spring; the mouse orbits
     let dy = flight.heading - chaseYaw.v; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); chaseYaw.v += dy * Math.min(1, dt * 2.4);
@@ -455,7 +462,7 @@ function render(dt) {
   sunLight.target.position.copy(flight.pos); sunLight.position.copy(flight.pos).addScaledVector(world.sunDirection, 30); sunLight.target.updateMatrixWorld();
   // sun through the canopy onto the cabin floor: strongest when the sun is high in the pilot's sky
   tmpV.copy(world.sunDirection).applyQuaternion(tmpQ.copy(flight.quat).invert()); cabinSun = Math.max(0.25, tmpV.y + 0.4);
-  Object.assign(state, { speed: flight.speed, alt: flight.pos.y, agl: flight.agl, vs: flight.vs, beat: flight.beat, power: flight.power, pitch: flight.pitch, roll: flight.roll, heading: flight.heading, headingDeg: -flight.heading * 180 / Math.PI, x: flight.pos.x, z: flight.pos.z, sweep: flight.sweep, fwd: Math.min(1, flight.fwdSpeed / 60), inPitch: inp.pitch, inRoll: inp.roll, inYaw: inp.yaw, inLift: inp.lift, sun: sunVis, cabinSun, sunX: tmpV.x, indirect: world.cabinLight(flight.pos,flight.heading,air.light,dt), grit: air.grit, damage: 1-combat.health/100, raiders: combat.raiders.list, terrainAlert: flight.terrainAlert, charge: flight.charge, surge: flight.surge, daylight: world.shared.uDaylight.value, assist: flight.assist, crashed: flight.crashed });
+  Object.assign(state, { speed: flight.speed, alt: flight.pos.y, agl: flight.agl, vs: flight.vs, beat: flight.beat, power: flight.power, pitch: flight.pitch, roll: flight.roll, heading: flight.heading, headingDeg: -flight.heading * 180 / Math.PI, x: flight.pos.x, z: flight.pos.z, sweep: flight.sweep, brake: flight.brake, fwd: Math.min(1, flight.fwdSpeed / 60), inPitch: inp.pitch, inRoll: inp.roll, inYaw: inp.yaw, inLift: inp.lift, sun: sunVis, cabinSun, sunX: tmpV.x, indirect: world.cabinLight(flight.pos,flight.heading,air.light,dt), grit: air.grit, damage: 1-combat.health/100, raiders: combat.raiders.list, terrainAlert: flight.terrainAlert, charge: flight.charge, surge: flight.surge, daylight: world.shared.uDaylight.value, assist: flight.assist, crashed: flight.crashed });
   craft.update(dt, state);
   craft.setInside(view === 'cockpit');
   acScene.environmentIntensity = view === 'cockpit' ? 0.48 : 0.87;

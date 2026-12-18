@@ -8,7 +8,7 @@ const MG = { rate: 15, speed: 880, dmg: 9, life: 2.1, spread: 0.0035 };
 const CANNON = { rate: 2.4, speed: 540, dmg: 55, splash: 17, splashDmg: 45, life: 3.2, fuse: 8 };
 const ENEMY_ROUND = { speed: 640, life: 1.6 };
 // guns under the nose, in aircraft coordinates
-const TRUNNION = new THREE.Vector3(0,-1.34,-5.21);
+const TRUNNION = new THREE.Vector3(0,-1.36,-5.65);
 const BARRELS = [new THREE.Vector3(0.165,0,1.16),new THREE.Vector3(-0.165,0,1.16)];
 const LOCAL_AXIS = new THREE.Vector3(0,0,1);
 const CANNON_POS = new THREE.Vector3(0, -1.85, -4.6);
@@ -46,7 +46,7 @@ export class Combat {
     this.mount.position.copy(TRUNNION);
     this.craft.root.add(this.mount);
     const iron = new THREE.MeshStandardMaterial({color:0x393632,metalness:0.72,roughness:0.62});
-    this.mount.add(new THREE.Mesh(new THREE.SphereGeometry(0.32,16,10),iron));
+    this.mount.add(new THREE.Mesh(new THREE.SphereGeometry(0.255,20,12),iron));
     for (const end of BARRELS) {
       for (const [radius,len,z] of [[0.105,0.54,0.39],[0.056,0.52,0.88],[0.081,0.13,1.095]]) {
         const tube = new THREE.Mesh(new THREE.CylinderGeometry(radius,radius,len,10),iron);
@@ -64,12 +64,12 @@ export class Combat {
     // master warning: a red lens on the instrument hood, with a lamp that floods the cabin when it flashes
     this.warnMat = new THREE.MeshStandardMaterial({ color: 0x2a0503, emissive: new THREE.Color(1, 0.06, 0.02), emissiveIntensity: 0, roughness: 0.3 });
     const housing = new THREE.MeshStandardMaterial({ color: 0x1b1916, roughness: 0.8, metalness: 0.3 });
-    const g = new THREE.Group(); g.position.set(0, 0.852, -1.39); g.rotation.x = -0.35; body.add(g);
+    const g = new THREE.Group(); g.position.set(0, 0.908, -1.225); g.rotation.x = -0.35; body.add(g);
     for (const x of [-0.105, 0.105]) {
       const box = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.03, 0.034), housing); box.position.x = x; g.add(box);
       const lens = new THREE.Mesh(new THREE.BoxGeometry(0.058, 0.02, 0.006), this.warnMat); lens.position.set(x, 0.002, 0.018); g.add(lens);
     }
-    this.warnLight = new THREE.PointLight(0xff1a08, 0, 2.6, 2); this.warnLight.position.set(0, 0.907, -1.25); body.add(this.warnLight);
+    this.warnLight = new THREE.PointLight(0xff1a08, 0, 2.6, 2); this.warnLight.position.set(0, 0.957, -1.13); body.add(this.warnLight);
     // muzzle flash lighting the nose and lower glazing
     this.gunLight = new THREE.PointLight(0xffb36b, 0, 9, 2); this.gunLight.position.set(0, -0.9, -2.6); body.add(this.gunLight);
     // explosions nearby light the airframe and the cockpit
