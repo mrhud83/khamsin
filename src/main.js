@@ -5,6 +5,7 @@ import { Mfd } from './instruments.js';
 import { Flight } from './flight.js';
 import { Sound } from './audio.js';
 import { Post, daylightExposure } from './post.js';
+import { Combat } from './combat.js';
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('c');
@@ -47,24 +48,25 @@ const exteriorShots = {
   front: { yaw: Math.PI - 0.20, pitch: 0.08, distance: 1.48, fov: 41 },
   high: { yaw: -0.58, pitch: 0.63, distance: 3.45, fov: 53 },
 };
-let view = 'chase', started = false, paused = false, helpOn = true;
+let view = 'chase', started = false, paused = false;
+const fire = { mg: false, cannon: false, mouseMg: false, mouseCannon: false, btnMg: false, btnCannon: false };
+let combat = null;
 let exposureEV = 0;
 const touch = { l: null, r: null, lx: 0, ly: 0, rx: 0, ry: 0, up: 0, down: 0, boost: 0 };
 addEventListener('keydown', (e) => {
   if (e.repeat || !started) return;
   if (e.code === 'KeyG') { toggleScene(); return; }
   if (e.code === 'Escape' && !$('scene-panel').hidden) { toggleScene(false); return; }
-  if ($('scene-panel').contains(e.target)) return;
+  if (e.target instanceof Node && $('scene-panel').contains(e.target)) return;
   keys[e.code] = true;
   if (e.code === 'KeyC' || e.code === 'KeyV') toggleView();
-  if (e.code === 'KeyH') { helpOn = !helpOn; $('hud').classList.toggle('hide', !helpOn); }
-  if (e.code === 'KeyR') respawn();
+  if (e.code === 'KeyR' && combat && combat.dead) restartMission();
   if (e.code === 'KeyT') { flight.assist = !flight.assist; sound.click(); }
   if (e.code === 'KeyF') { look.tyaw = 0; look.tpitch = cockpitLook; }
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
 });
 addEventListener('keyup', (e) => { keys[e.code] = false; });
-addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
+addEventListener('blur', () => { for (const k in keys) keys[k] = false; for (const k in fire) fire[k] = false; });
 function resetLook() {
   look.tyaw = look.yaw = 0;
   look.tpitch = look.pitch = view === 'cockpit' ? cockpitLook : exteriorShots[view].pitch;
@@ -87,14 +89,18 @@ function toggleScene(open = $('scene-panel').hidden) {
   touch.l = touch.r = null;
   touch.lx = touch.ly = touch.up = touch.down = touch.boost = 0;
   $('knob').style.transform = '';
+  for (const k in fire) fire[k] = false;
+  $('bGun').classList.remove('on'); $('bCannon').classList.remove('on');
+  paused = open;
   $('scene-panel').hidden = !open;
   $('scene-toggle').setAttribute('aria-expanded', String(open));
   document.body.classList.toggle('scene-open', open);
   if (!open && $('scene-panel').contains(document.activeElement)) $('scene-toggle').focus();
 }
 let dragging = false;
-canvas.addEventListener('mousedown', () => { if (!started) return; dragging = true; try { const p = canvas.requestPointerLock && canvas.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch (e) { /* refused */ } });
-addEventListener('mouseup', () => { dragging = false; });
+canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+canvas.addEventListener('mousedown', (e) => { if (!started) return; if (e.button === 0) fire.mouseMg = true; if (e.button === 2) fire.mouseCannon = true; dragging = true; try { const p = canvas.requestPointerLock && canvas.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch (e) { /* refused */ } });
+addEventListener('mouseup', (e) => { dragging = false; if (e.button === 0) fire.mouseMg = false; if (e.button === 2) fire.mouseCannon = false; });
 addEventListener('mousemove', (e) => {
   if (!started) return;
   if (document.pointerLockElement === canvas || dragging) {
@@ -117,7 +123,16 @@ function bindTouch() {
   canvas.addEventListener('touchmove', (e) => { for (const t of e.changedTouches) if (t.identifier === touch.r && last) { look.tyaw -= (t.clientX - last[0]) * 0.005; look.tpitch -= (t.clientY - last[1]) * 0.005; look.tpitch = Math.max(-1.25, Math.min(1.3, look.tpitch)); if (view === 'cockpit') look.tyaw = Math.max(-2.5, Math.min(2.5, look.tyaw)); last = [t.clientX, t.clientY]; } }, { passive: true });
   const hold = (id, key) => { const b = $(id); b.addEventListener('touchstart', (e) => { e.preventDefault(); touch[key] = 1; }, { passive: false }); const off = () => { touch[key] = 0; }; b.addEventListener('touchend', off); b.addEventListener('touchcancel', off); };
   hold('bUp', 'up'); hold('bDown', 'down'); hold('bBoost', 'boost');
-  $('bView').addEventListener('click', toggleView);
+}
+function bindFireButtons() {
+  // pointer events cover touch and mouse; each button tracks its own pointers so both can be held at once
+  for (const [id, key] of [['bGun', 'btnMg'], ['bCannon', 'btnCannon']]) {
+    const b = $(id), held = new Set();
+    const down = (e) => { e.preventDefault(); held.add(e.pointerId); try { b.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ } fire[key] = true; b.classList.add('on'); };
+    const up = (e) => { held.delete(e.pointerId); if (!held.size) { fire[key] = false; b.classList.remove('on'); } };
+    b.addEventListener('pointerdown', down); b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up); b.addEventListener('lostpointercapture', up);
+    b.addEventListener('contextmenu', (e) => e.preventDefault());
+  }
 }
 function readInput(dt) {
   const k = (c) => (keys[c] ? 1 : 0);
@@ -133,6 +148,8 @@ function readInput(dt) {
     r += dz(gp.axes[0] || 0); p += dz(gp.axes[1] || 0); y -= dz(gp.axes[2] || 0);
     l += (gp.buttons[7] ? gp.buttons[7].value : 0) - (gp.buttons[6] ? gp.buttons[6].value : 0); b = Math.max(b, gp.buttons[0] && gp.buttons[0].pressed ? 1 : 0);
   }
+  fire.mg = !!(keys.KeyJ || keys.Enter || fire.mouseMg || fire.btnMg || (gp && gp.buttons[5] && gp.buttons[5].pressed) || (gp && gp.buttons[2] && gp.buttons[2].pressed));
+  fire.cannon = !!(keys.KeyK || fire.mouseCannon || fire.btnCannon || (gp && gp.buttons[4] && gp.buttons[4].pressed) || (gp && gp.buttons[1] && gp.buttons[1].pressed));
   const cl = (v) => Math.max(-1, Math.min(1, v));
   const s = Math.min(1, dt * 7);
   inp.pitch += (cl(p) - inp.pitch) * s; inp.roll += (cl(r) - inp.roll) * s; inp.yaw += (cl(y) - inp.yaw) * s; inp.lift += (cl(l) - inp.lift) * s; inp.boost += (b - inp.boost) * Math.min(1, dt * 3);
@@ -148,6 +165,13 @@ let time = 0, cabinSun = 1, sunVis = 1;
 const cockpitLook = -0.242;
 const tmpV = new THREE.Vector3(), tmpV2 = new THREE.Vector3(), tmpQ = new THREE.Quaternion(), tmpE = new THREE.Euler();
 
+function restartMission() {
+  respawn();
+  flight.assist = true;
+  combat.reset();
+  combat.started = true;
+  setView('cockpit');
+}
 function respawn() {
   flight.reset();
   resetLook();
@@ -198,17 +222,23 @@ async function init() {
   acScene.add(sunLight); acScene.add(sunLight.target);
 
   flight = new Flight(world.groundHeight);
+  combat = new Combat({ renderer, world, flight, craft, sound, acScene, quality, coarse });
   bindSceneControls(refreshReflections);
-  renderer.compile(acScene, camC); renderer.compile(world.scene, camW);
+  bindFireButtons();
+  $('again').addEventListener('click', restartMission);
+  $('restart').addEventListener('click', () => { toggleScene(false); restartMission(); });
+  renderer.compile(acScene, camC); renderer.compile(world.scene, camW); renderer.compile(combat.raiders.scene, camW); renderer.compile(combat.fx.scene, camW);
+  window.__combat = combat; window.__camW = camW;
   bar.style.width = '100%';
   window.__ready = true;
   $('loading').classList.add('hide'); $('begin').classList.remove('hide');
   if (coarse) { document.body.classList.add('touch'); bindTouch(); }
   $('begin').addEventListener('click', () => {
-    started = true; setView('cockpit'); respawn(); $('scene-controls').classList.remove('hide'); sound.start(); $('intro').classList.add('gone'); $('hud').classList.remove('hide');
-    setTimeout(() => { if (helpOn) { $('hud').classList.add('dim'); } }, 14000);
+    started = true; setView('cockpit'); respawn(); $('scene-controls').classList.remove('hide'); sound.start(); $('intro').classList.add('gone');
+    for (const id of ['status', 'fire']) $(id).classList.remove('hide');
+    combat.reset(); combat.started = true;
   });
-  if (debug) { started = true; setView('cockpit'); $('intro').classList.add('gone'); $('scene-controls').classList.remove('hide'); }
+  if (debug) { started = true; setView('cockpit'); $('intro').classList.add('gone'); $('scene-controls').classList.remove('hide'); for (const id of ['status', 'fire']) $(id).classList.remove('hide'); combat.reset(); combat.started = true; }
   last = performance.now();
   if (!window.__hold) requestAnimationFrame(frame);
 }
@@ -226,6 +256,7 @@ function bindSceneControls(refreshReflections) {
       world.setTimeOfDay(TIME_OF_DAY[timeOfDay]);
       sunLight.color.setRGB(world.sunColor.x, world.sunColor.y, world.sunColor.z).multiplyScalar(1 / 2.7);
       sunVis = world.sunAt(flight.pos);
+      combat.fx.clearSunCache();
       refreshReflections();
     });
   }
@@ -255,15 +286,21 @@ function bindSceneControls(refreshReflections) {
 // ------------------------------------------------------------------ frame
 let last = 0, acc = 0, frameAvg = 16, scaleT = 0;
 const state = {};
+let deathView = false;
 function simulate(dt) {
   readInput(dt);
+  if (combat.downed && !combat.dead) { combat.downT = (combat.downT || 0) + dt; combat.downInput(inp, combat.downT); flight.assist = false; }
   acc += dt; const h = 1 / 120; let n = 0;
   const prevGround = flight.onGround, prevCrash = flight.crashed;
   while (acc >= h && n < 8) { flight.step(h, inp); acc -= h; n++; }
   if (n === 8) acc = 0;
   if (!prevGround && flight.onGround) sound.bump(0.3 + flight.hardLanding);
   if (!prevCrash && flight.crashed) sound.bump(1.6);
-  if (flight.crashed && flight.crashT > 1.6) respawn();
+  combat.update(dt, fire.mg, fire.cannon, camW, view);
+  // shot down: cut to a slow orbit over the wreck
+  if (combat.dead && !deathView) { deathView = true; setView('high'); }
+  if (!combat.dead) deathView = false;
+  if (combat.dead) { look.tyaw += dt * 0.12; }
 }
 function placeCameras(dt) {
   craft.root.position.copy(flight.pos); craft.root.quaternion.copy(flight.quat); craft.root.updateMatrixWorld(true);
@@ -305,6 +342,12 @@ function placeCameras(dt) {
       camC.fov = THREE.MathUtils.radToDeg(2 * Math.atan(gateHeight / (2 * Number(lensSelect.value))));
     }
   }
+  if (combat && combat.shake > 0.001) {
+    // recoil, hits and nearby blasts shake the view
+    const k = combat.shake * combat.shake * (view === 'cockpit' ? 0.022 : 0.015), t = time * 47;
+    tmpE.set(Math.sin(t) * k + (Math.random() - 0.5) * k, Math.sin(t * 1.37 + 2) * k, Math.sin(t * 0.83 + 4) * k * 0.6, 'YXZ');
+    camC.quaternion.multiply(tmpQ.setFromEuler(tmpE));
+  }
   camC.near = view === 'cockpit' ? 0.035 : 2; camC.far = view === 'cockpit' ? 80 : 160000;
   camC.updateProjectionMatrix(); camC.updateMatrixWorld(true);
   camW.position.copy(camC.position); camW.quaternion.copy(camC.quaternion); camW.fov = camC.fov; camW.updateProjectionMatrix(); camW.updateMatrixWorld(true);
@@ -340,16 +383,25 @@ function render(dt) {
 
   renderer.setRenderTarget(post.main); renderer.clear();
   renderer.render(world.scene, camW);
-  if (view === 'cockpit') renderer.clearDepth();
-  renderer.render(acScene, camC);
+  renderer.render(combat.raiders.scene, camW);
+  if (view === 'cockpit') { renderer.render(combat.fx.scene, camW); renderer.clearDepth(); renderer.render(acScene, camC); }
+  else { renderer.render(acScene, camC); renderer.render(combat.fx.scene, camW); }
   post.render();
+  drawHud();
+}
+const hudc = $('hudc'), hudg = hudc.getContext('2d');
+function drawHud() {
+  const d = Math.min(2, devicePixelRatio || 1), W = innerWidth, H = innerHeight;
+  if (hudc.width !== Math.round(W * d) || hudc.height !== Math.round(H * d)) { hudc.width = Math.round(W * d); hudc.height = Math.round(H * d); }
+  hudg.setTransform(d, 0, 0, d, 0, 0);
+  combat.drawHud(hudg, camW, W, H, view);
 }
 function frame(now) {
   requestAnimationFrame(frame);
   if (needsResize) size();
   const raw = now - last; last = now;
   const dt = Math.min(0.05, raw / 1000);
-  if (started && !paused) simulate(dt); else if (flight) { // idle orbit behind the title
+  if (started && !paused) simulate(dt); else if (started) { /* paused behind the options panel */ } else if (flight) { // idle orbit behind the title
     flight.step(1 / 120, { pitch: 0, roll: 0.0, yaw: 0, lift: 0, boost: 0 }); if (flight.crashed || flight.pos.z < 940) flight.reset();
   }
   placeCameras(dt);
@@ -365,8 +417,13 @@ window.__shot = (o) => {
   if (o.pos) { flight.pos.set(...o.pos); flight.quat.setFromEuler(new THREE.Euler(o.pitch || 0, o.yaw || 0, o.roll || 0, 'YXZ')); flight.vel.set(0, 0, -(o.speed ?? 40)).applyQuaternion(flight.quat); flight.speed = o.speed ?? 40; flight.fwdSpeed = flight.speed; flight.pitch = o.pitch || 0; flight.roll = o.roll || 0; flight.heading = o.yaw || 0; flight.agl = flight.pos.y - 2.2 - world.groundHeight(flight.pos.x, flight.pos.z); }
   view = o.view || view; look.yaw = look.tyaw = o.lookYaw || 0; look.pitch = look.tpitch = o.lookPitch ?? cockpitLook; chaseYaw.v = (o.yaw || 0) + (o.orbit || 0); if (o.dist) chaseDist = o.dist;
   sunVis = world.sunAt(flight.pos); post.exposure = daylightExposure(sunVis) * 2 ** exposureEV; headOff.set(0, 0, 0);
-  for (let i = 0; i < (o.frames || 3); i++) { placeCameras(0.016); if (o.fov) { camC.fov = camW.fov = o.fov; camC.updateProjectionMatrix(); camW.updateProjectionMatrix(); } render(0.016); }
+  for (let i = 0; i < (o.frames || 3); i++) { if (o.step) { if (o.fly) flight.step(1 / 60, inp); combat.update(1 / 60, !!o.mg, !!o.cannon, camW, view); } placeCameras(0.016); if (o.fov) { camC.fov = camW.fov = o.fov; camC.updateProjectionMatrix(); camW.updateProjectionMatrix(); } render(0.016); }
   return canvas.toDataURL('image/jpeg', 0.92);
 };
+// run the real per-frame simulation without drawing (headless checks)
+window.__step = (n, dt = 1 / 60) => { for (let i = 0; i < n; i++) { time += dt; world.shared.uTime.value = time; simulate(dt); } return { view, dead: combat.dead, downed: combat.downed, crashed: flight.crashed, y: flight.pos.y, agl: flight.agl, hp: combat.health, wave: combat.wave, raiders: combat.raiders.list.length, over: !$('over').classList.contains('hide') }; };
+window.__keys = keys;
+// step the fight without drawing (headless checks)
+window.__sim = (n, o = {}) => { for (let i = 0; i < n; i++) { if (o.fly) flight.step(1 / 60, inp); time += 1 / 60; world.shared.uTime.value = time; combat.update(1 / 60, !!o.mg, !!o.cannon, camW, view); } };
 init();
 

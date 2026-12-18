@@ -2,48 +2,50 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Khamsin — desert citadel flight</title>
-<meta name="claude:search" content="Khamsin is a browser flight simulation: pilot a dragonfly-winged aircraft around a vast stepped sandstone citadel in a mountain-ringed desert. Fly from a detailed glazed cockpit with working instruments or from an outside chase view. Photoreal 3D, three.js, WebGL, ornithopter-style flapping-wing flying game.">
+<title>Khamsin — desert citadel dogfight</title>
+<meta name="claude:search" content="Khamsin is a browser dogfight: fly a dragonfly-winged aircraft around a vast stepped sandstone citadel and fight swarms of raider ornithopters with machine guns and cannon. Shot raiders burn, trail smoke and explode on impact. Fly from a detailed glazed cockpit with working instruments or from an outside chase view. Photoreal 3D, three.js, WebGL, ornithopter-style flapping-wing flying game.">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <link rel="stylesheet" href="./style.css">
 </head>
 <body>
 <canvas id="c"></canvas>
+<canvas id="hudc"></canvas>
 <div id="intro">
   <div class="card">
-    <p class="kicker">Flight over the citadel</p>
+    <p class="kicker">Dogfight over the citadel</p>
     <h1>Khamsin</h1>
-    <p class="lede">A four-winged desert flyer, a glass cockpit, and a sandstone citadel in a ring of mountains. Fly it from the seat or from outside.</p>
+    <p class="lede">Raiders are coming over the ridge in swarms. Turn into them, keep them off your tail and bring them down before they bring you down.</p>
     <div class="keys">
-      <div><b>W S</b><span>nose down / up</span></div>
-      <div><b>A D</b><span>bank left / right</span></div>
+      <div><b>W S · A D</b><span>pitch · bank</span></div>
       <div><b>Q E</b><span>turn on the spot</span></div>
       <div><b>Space · X</b><span>climb / descend</span></div>
       <div><b>Shift</b><span>fold wings and dash</span></div>
-      <div><b>Mouse</b><span>look around (click first)</span></div>
-      <div><b>C · G</b><span>cycle camera / scene controls</span></div>
-      <div><b>F · R · T · H</b><span>look ahead, restart, stabiliser, hints</span></div>
+      <div><b>Click · J</b><span>machine gun (hold)</span></div>
+      <div><b>Right-click · K</b><span>cannon</span></div>
+      <div><b>Mouse</b><span>look around</span></div>
+      <div><b>C · G</b><span>camera · options</span></div>
     </div>
     <div id="loading"><div class="track"><div id="bar"></div></div><p id="stage">Starting</p></div>
-    <button id="begin" class="hide">Take the controls</button>
+    <button id="begin" class="hide">Take off</button>
   </div>
 </div>
-<div id="hud" class="hide">W S pitch · A D bank · Q E turn · Space / X climb, descend · Shift dash · C camera · G scene · H hide</div>
+<div id="status" class="hide" aria-live="polite">
+  <div id="hp" title="Hull"><i id="hpFill"></i></div>
+  <span id="waveLbl">W1</span><span class="sep">·</span><span id="kills">0</span><span class="unit">down</span>
+</div>
+<div id="banner" role="status"></div>
+<div id="over" class="hide">
+  <div class="card">
+    <p class="kicker">Shot down</p>
+    <p id="overStats"></p>
+    <button id="again">Fly again</button>
+  </div>
+</div>
 <div id="scene-controls" class="hide">
-  <button id="scene-toggle" type="button" aria-expanded="false" aria-controls="scene-panel">Scene</button>
-  <section id="scene-panel" aria-label="Scene controls" hidden>
-    <label class="scene-select" for="scene-time">Time of day</label>
-    <select id="scene-time">
-      <option value="dawn">Dawn</option>
-      <option value="noon">Midday</option>
-      <option value="afternoon">Late afternoon</option>
-      <option value="sunset" selected>Golden hour</option>
-      <option value="dusk">After sunset</option>
-    </select>
-    <div class="scene-readout"><label for="scene-dust">Dust</label><output id="scene-dust-value" for="scene-dust">100%</output></div>
-    <input id="scene-dust" type="range" min="0" max="200" step="5" value="100">
-    <div class="scene-readout"><label for="scene-exposure">Exposure</label><output id="scene-exposure-value" for="scene-exposure">0.0 EV</output></div>
-    <input id="scene-exposure" type="range" min="-2" max="2" step="0.1" value="0">
+  <button id="scene-toggle" type="button" aria-expanded="false" aria-controls="scene-panel" aria-label="Options" title="Options (G)">
+    <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.6 7.6 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7.4 7.4 0 0 0-1.7-1L15 3.5h-4l-.4 2.5a7.4 7.4 0 0 0-1.7 1l-2.4-1-2 3.4L6.6 11a7.6 7.6 0 0 0 0 2l-2 1.6 2 3.4 2.4-1a7.4 7.4 0 0 0 1.7 1l.3 2.5h4l.4-2.5a7.4 7.4 0 0 0 1.7-1l2.4 1 2-3.4zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></svg>
+  </button>
+  <section id="scene-panel" aria-label="Options" hidden>
     <label class="scene-select" for="scene-camera">Camera</label>
     <select id="scene-camera">
       <option value="cockpit">Cockpit</option>
@@ -63,12 +65,31 @@
         <option value="85">85 mm</option>
       </select>
     </div>
-    <button id="scene-reset" type="button">Reset scene</button>
+    <label class="scene-select" for="scene-time">Time of day</label>
+    <select id="scene-time">
+      <option value="dawn">Dawn</option>
+      <option value="noon">Midday</option>
+      <option value="afternoon">Late afternoon</option>
+      <option value="sunset" selected>Golden hour</option>
+      <option value="dusk">After sunset</option>
+    </select>
+    <div class="scene-readout"><label for="scene-dust">Dust</label><output id="scene-dust-value" for="scene-dust">100%</output></div>
+    <input id="scene-dust" type="range" min="0" max="200" step="5" value="100">
+    <div class="scene-readout"><label for="scene-exposure">Exposure</label><output id="scene-exposure-value" for="scene-exposure">0.0 EV</output></div>
+    <input id="scene-exposure" type="range" min="-2" max="2" step="0.1" value="0">
+    <div class="scene-row"><button id="scene-reset" type="button">Reset view</button><button id="restart" type="button">Restart mission</button></div>
+    <details class="help"><summary>Controls</summary>
+      <p>W S pitch · A D bank · Q E turn · Space / X climb, descend · Shift dash · Click or J machine gun · Right-click or K cannon · Mouse look · F look ahead · T stabiliser · C camera · G options</p>
+    </details>
   </section>
+</div>
+<div id="fire" class="hide">
+  <button id="bCannon" type="button" aria-label="Cannon"><span>Cannon</span></button>
+  <button id="bGun" type="button" aria-label="Machine gun"><span>Guns</span></button>
 </div>
 <div id="touchui">
   <div id="stick"><div id="knob"></div></div>
-  <div id="btns"><button id="bView">View</button><button id="bBoost">Dash</button><button id="bUp">Up</button><button id="bDown">Down</button></div>
+  <div id="btns"><button id="bUp">Up</button><button id="bBoost">Dash</button><button id="bDown">Down</button></div>
 </div>
 <script type="module" src="./src/main.js"></script>
 </body>

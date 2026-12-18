@@ -26,22 +26,56 @@ body.touch #hud{display:none!important}
 body.touch .keys{display:none}
 #stick{position:fixed;left:5vmin;bottom:6vmin;width:120px;height:120px;border-radius:50%;border:1px solid rgba(246,236,214,.4);background:rgba(20,15,10,.25)}
 #knob{position:absolute;left:36px;top:36px;width:48px;height:48px;border-radius:50%;background:rgba(246,236,214,.5)}
-#btns{position:fixed;right:5vmin;bottom:6vmin;display:grid;grid-template-columns:1fr 1fr;gap:10px}
-#btns button{width:68px;height:56px;border-radius:10px;border:1px solid rgba(246,236,214,.4);background:rgba(20,15,10,.3);color:#f6ecd6;font:inherit;font-size:.72rem;letter-spacing:.1em;text-transform:uppercase}
 @media (max-width:640px){#intro{background:rgba(11,8,5,.72);padding:6vmin}.lede{font-size:.92rem}}
 #intro{overflow-y:auto;align-items:safe center}
 @media (max-height:620px){h1{font-size:2.6rem}.lede{display:none}.kicker{margin-bottom:.3rem}.keys{grid-template-columns:repeat(4,1fr);gap:.3rem .8rem;margin:.8rem 0 .9rem;font-size:.68rem}.card{max-width:40rem}#begin{padding:.7rem 1.2rem}}
 
 
-#scene-controls{position:fixed;z-index:2;top:max(.8rem,env(safe-area-inset-top));right:max(.8rem,env(safe-area-inset-right));display:grid;justify-items:end;gap:.45rem;color:#f4e8d1;font-size:.8rem}
-#scene-toggle,#scene-reset,#scene-panel select{border:1px solid rgba(238,212,165,.38);background:#211c16;color:inherit;font:inherit;border-radius:5px}
-#scene-toggle{background:rgba(20,16,12,.79);min-height:42px;padding:.55rem .85rem;text-transform:uppercase;letter-spacing:.18em;cursor:pointer}
-#scene-toggle[aria-expanded="true"]{border-color:#caab75}
-#scene-panel{box-sizing:border-box;width:min(17rem,calc(100vw - 1.6rem));max-height:calc(100dvh - 4.5rem);overflow:auto;overscroll-behavior:contain;touch-action:pan-y;padding:.9rem 1rem;background:rgba(23,19,15,.96);border:1px solid rgba(238,212,165,.30);border-radius:5px;box-shadow:0 12px 32px rgba(0,0,0,.25);color-scheme:dark}
+
+/* combat overlay */
+#hudc{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:1}
+#status{position:fixed;z-index:2;top:max(.9rem,env(safe-area-inset-top));left:max(1rem,env(safe-area-inset-left));display:flex;align-items:center;gap:.45rem;font-size:.66rem;letter-spacing:.16em;color:rgba(246,236,214,.86);text-shadow:0 1px 4px rgba(0,0,0,.7);pointer-events:none;font-variant-numeric:tabular-nums}
+#hp{width:116px;height:4px;background:rgba(18,14,10,.55);box-shadow:0 0 0 1px rgba(246,236,214,.28);margin-right:.35rem;overflow:hidden}
+#hpFill{display:block;height:100%;background:#e9dcc0;transform-origin:left;transition:transform .25s ease,background .3s}
+#hp.low #hpFill{background:#ff3b22;animation:hpPulse .62s steps(1) infinite}
+@keyframes hpPulse{50%{background:#7a140a}}
+#status .sep{opacity:.5}#status .unit{opacity:.6}
+#banner{position:fixed;z-index:2;left:0;right:0;top:18%;text-align:center;font-size:.78rem;letter-spacing:.32em;text-transform:uppercase;color:#f3e6cc;text-shadow:0 1px 8px rgba(0,0,0,.8);opacity:0;transition:opacity .6s;pointer-events:none}
+#banner.show{opacity:1}
+#over{position:fixed;inset:0;z-index:4;display:flex;align-items:center;justify-content:center;background:radial-gradient(ellipse at center,rgba(20,6,3,.35),rgba(8,4,2,.75))}
+#over .card{text-align:center}
+#over .kicker{font-size:.8rem;color:#ff8a62}
+#overStats{font-family:"Didot","Bodoni MT","Playfair Display",Georgia,serif;font-size:clamp(1.6rem,5vw,2.6rem);margin:.2rem 0 1.6rem;color:#f3ead8}
+#again{appearance:none;border:1px solid #d8a85c;background:rgba(216,168,92,.14);color:#f6ecd6;font:inherit;font-size:.82rem;letter-spacing:.26em;text-transform:uppercase;padding:1rem 1.6rem;cursor:pointer}
+#again:hover{background:rgba(216,168,92,.3)}
+
+/* options: a small icon, top right */
+#scene-controls{position:fixed;z-index:3;top:max(.7rem,env(safe-area-inset-top));right:max(.7rem,env(safe-area-inset-right));display:grid;justify-items:end;gap:.45rem;color:#f4e8d1;font-size:.8rem}
+#scene-toggle{display:grid;place-items:center;width:32px;height:32px;padding:0;border-radius:50%;border:1px solid rgba(238,212,165,.32);background:rgba(20,16,12,.55);color:rgba(244,232,209,.85);cursor:pointer;transition:background .2s,transform .3s}
+#scene-toggle:hover{background:rgba(32,26,20,.85)}
+#scene-toggle[aria-expanded="true"]{border-color:#caab75;transform:rotate(60deg)}
+#scene-reset,#restart,#scene-panel select{border:1px solid rgba(238,212,165,.38);background:#211c16;color:inherit;font:inherit;border-radius:5px}
+#scene-panel{box-sizing:border-box;width:min(17rem,calc(100vw - 1.4rem));max-height:calc(100dvh - 4.5rem);overflow:auto;overscroll-behavior:contain;touch-action:pan-y;padding:.9rem 1rem;background:rgba(23,19,15,.96);border:1px solid rgba(238,212,165,.30);border-radius:5px;box-shadow:0 12px 32px rgba(0,0,0,.25);color-scheme:dark}
 #scene-panel select{display:block;width:100%;height:38px;padding:0 .5rem;margin:.35rem 0 .75rem;cursor:pointer}
 .scene-select,.scene-readout{font-weight:550}
 .scene-readout{display:flex;justify-content:space-between;align-items:baseline}
 .scene-readout output{color:#dab682;font-variant-numeric:tabular-nums;font-weight:400}
 #scene-panel input[type=range]{display:block;width:100%;margin:0 0 .55rem;height:32px;accent-color:#d6ac6c;cursor:pointer;touch-action:pan-y}
-#scene-reset{height:36px;padding:0 .65rem;cursor:pointer}
+.scene-row{display:flex;gap:.5rem;margin-top:.2rem}
+#scene-reset,#restart{flex:1;height:36px;padding:0 .5rem;cursor:pointer}
+#restart{border-color:rgba(255,140,100,.45)}
+.help{margin-top:.8rem;font-size:.74rem;color:#c8bca4;line-height:1.5}
+.help summary{cursor:pointer;font-weight:550;color:#f4e8d1}
 #scene-controls :focus-visible{outline:2px solid #e2b678;outline-offset:3px}
+
+/* fire buttons: guns bottom right, cannon above */
+#fire{position:fixed;z-index:2;right:max(1.2rem,env(safe-area-inset-right));bottom:max(1.4rem,env(safe-area-inset-bottom));display:flex;flex-direction:column;align-items:center;gap:.7rem;touch-action:none}
+#fire button{appearance:none;border-radius:50%;border:1.5px solid rgba(246,236,214,.5);background:radial-gradient(circle at 50% 40%,rgba(60,44,30,.55),rgba(14,10,7,.55));color:#f6ecd6;font:inherit;font-size:.6rem;letter-spacing:.16em;text-transform:uppercase;cursor:pointer;touch-action:none;-webkit-tap-highlight-color:transparent;display:grid;place-items:center;box-shadow:0 2px 10px rgba(0,0,0,.35);transition:transform .06s,background .1s}
+#fire button span{pointer-events:none}
+#bGun{width:78px;height:78px}
+#bCannon{width:58px;height:58px;border-color:rgba(255,170,110,.55)!important}
+#fire button.on{transform:scale(.94);background:radial-gradient(circle at 50% 40%,rgba(255,170,90,.55),rgba(90,40,14,.6))}
+body.scene-open #fire,body.scene-open #status,body.over #fire,body.over #touchui{visibility:hidden}
+body.touch #btns{position:fixed;right:calc(max(1.2rem,env(safe-area-inset-right)) + 96px);bottom:max(1.4rem,env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:8px}
+body.touch #btns button{width:54px;height:40px;border-radius:9px;border:1px solid rgba(246,236,214,.38);background:rgba(20,15,10,.32);color:#f6ecd6;font:inherit;font-size:.62rem;letter-spacing:.1em;text-transform:uppercase;touch-action:none}
+@media (max-width:640px){#hp{width:88px}}

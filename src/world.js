@@ -109,18 +109,24 @@ uniform vec2 uShRes;
 uniform sampler2D uHM; uniform float uHMHalf; uniform vec2 uHMC;
 float hmAt(vec2 xz){ return texture(uHM, (xz - uHMC)/(uHMHalf*2.0) + 0.5).r; }
 uniform vec3 uCraftP; uniform vec3 uCraftF;
-float craftShadow(vec3 P){
-  vec3 d = P - uCraftP; float along = dot(d, uSunDir);
+uniform vec3 uRaidP[4]; uniform vec3 uRaidF[4];
+float shadowOf(vec3 P, vec3 cp, vec3 cf, float back, float front){
+  vec3 d = P - cp; float along = dot(d, uSunDir);
   if (along > -0.5 || along < -900.0) return 1.0;
   vec3 perp = d - uSunDir*along;
-  vec3 f = uCraftF - uSunDir*dot(uCraftF, uSunDir);
+  vec3 f = cf - uSunDir*dot(cf, uSunDir);
   float fl = max(length(f), 1e-3); vec3 fn = f/fl;
-  float t = clamp(dot(perp, fn), -7.5*fl, 3.4*fl);
+  float t = clamp(dot(perp, fn), -back*fl, front*fl);
   float dist = length(perp - fn*t);
   float pen = 0.25 - along*0.012;
   float body = 1.0 - smoothstep(1.1, 1.1 + pen*2.0, dist);
   float wing = (1.0 - smoothstep(7.0, 10.0 + pen, length(perp + fn*1.0*fl))) * 0.22;
   return 1.0 - clamp(body*0.85 + wing, 0.0, 0.9) * clamp(1.0 + along/900.0, 0.0, 1.0);
+}
+float craftShadow(vec3 P){
+  float s = shadowOf(P, uCraftP, uCraftF, 7.5, 3.4);
+  for (int i = 0; i < 4; i++) s *= shadowOf(P, uRaidP[i], uRaidF[i], 4.4, 4.4);
+  return s;
 }
 float pcf(sampler2D sm, vec3 c, float res){
   vec2 p = c.xy*res - 0.5; vec2 f = fract(p); vec2 b = (floor(p) + 0.5)/res; float ts = 1.0/res;
@@ -234,9 +240,20 @@ void main(){
   gl_Position = projectionMatrix * v;
 }`;
 
+// light from explosions and burning wrecks, falling off with distance
+const BOOM = /* glsl */`
+uniform vec4 uBoom0; uniform vec3 uBoomC0; uniform vec4 uBoom1; uniform vec3 uBoomC1;
+vec3 boomOne(vec4 b, vec3 c, vec3 p, vec3 N){
+  if (b.w <= 0.0) return vec3(0.0);
+  vec3 L = b.xyz - p; float d2 = max(dot(L, L), 16.0);
+  return c * (b.w/(3.14159*d2)) * max(dot(N, L*inversesqrt(d2)), 0.0) * 0.6;
+}
+vec3 boomLight(vec3 p, vec3 N){ return boomOne(uBoom0, uBoomC0, p, N) + boomOne(uBoom1, uBoomC1, p, N); }
+`;
 const TERRAIN_FRAG = /* glsl */`
 precision highp float;
 in vec3 vW; in vec3 vGroundN; in float vRelief; out vec4 outColor;
+${BOOM}
 uniform sampler2D uTN; uniform sampler2D uLM, uRelief, uSandC, uSandN, uRippleN, uRockC, uRockN, uRock2C, uCliffC, uCliffN;
 uniform float uTerrainHalf;
 #define TERRACE_FOG
@@ -350,12 +367,14 @@ void main(){
   float spec = pow(max(dot(reflect(-uSunDir, sandReflection), V), 0.0), mix(10.0, 20.0, nearK))
     * (1.0 - rockAmt) * sh * mix(0.027, 0.066, nearK);
   col += uSunColor * spec;
+  col += alb * boomLight(vW, N);
   outColor = vec4(applyFog(col, vW), 1.0);
 }`;
 
 const CITADEL_FRAG = /* glsl */`
 precision highp float;
 in vec3 vW; in vec3 vV; flat in vec2 vInfo; in vec3 vA; in vec3 vB; out vec4 outColor;
+${BOOM}
 uniform sampler2D uConC, uConN, uConM, uSandC, uStoneC, uStoneN;
 uniform float uAScale;
 #define TERRACE_FOG
@@ -493,6 +512,7 @@ void main(){
   float sheen = pow(max(dot(normalize(uSunDir + eye), N), 0.0), 28.0)
     * wornEdge * sh * smoothstep(0.0, 0.17, dot(Ng,uSunDir)) * (1.0 - sandAmt*0.8);
   vec3 col = alb * (uSunColor * ndl * sh + amb) + uSunColor * sheen * mix(0.14, 0.42, step(7.5,type));
+  col += alb * boomLight(vW, N);
   outColor = vec4(applyFog(col, vW), 1.0);
 }`;
 
@@ -570,6 +590,8 @@ export async function buildWorld(renderer, quality, progress) {
     uShRes: { value: new THREE.Vector2(quality.shadowRes, quality.shadowRes) },
     uHM: { value: cit.heightTex }, uHMHalf: { value: HM_HALF }, uHMC: { value: new THREE.Vector2(HM_CX, HM_CZ) },
     uCraftP: { value: new THREE.Vector3(0, 1e6, 0) }, uCraftF: { value: new THREE.Vector3(0, 0, -1) },
+    uRaidP: { value: [0, 1, 2, 3].map(() => new THREE.Vector3(0, 1e6, 0)) }, uRaidF: { value: [0, 1, 2, 3].map(() => new THREE.Vector3(0, 0, -1)) },
+    uBoom0: { value: new THREE.Vector4() }, uBoomC0: { value: new THREE.Vector3() }, uBoom1: { value: new THREE.Vector4() }, uBoomC1: { value: new THREE.Vector3() },
   };
 
   const terrainMat = new THREE.ShaderMaterial({
