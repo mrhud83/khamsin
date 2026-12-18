@@ -210,7 +210,7 @@ function readInput(dt) {
   fire.cannon = !!(keys.KeyK || fire.mouseCannon || fire.btnCannon || (gp && gp.buttons[4] && gp.buttons[4].pressed) || (gp && gp.buttons[1] && gp.buttons[1].pressed));
   const cl = (v) => Math.max(-1, Math.min(1, v));
   const s = Math.min(1, dt * 7);
-  inp.pitch += (cl(p) - inp.pitch) * s; inp.roll += (cl(r) - inp.roll) * s; inp.yaw += (cl(y) - inp.yaw) * s; inp.lift += (cl(l) - inp.lift) * s; inp.boost += (b - inp.boost) * Math.min(1, dt * 3);
+  inp.pitch += (cl(p) - inp.pitch) * s; inp.roll += (cl(r) - inp.roll) * s; inp.yaw += (cl(y) - inp.yaw) * s; inp.lift += (cl(l) - inp.lift) * s; inp.boost += (b - inp.boost) * (1 - Math.exp(-dt * 10));
 }
 
 // ------------------------------------------------------------------ world
@@ -493,7 +493,7 @@ function placeCameras(dt) {
     const pitch = THREE.MathUtils.lerp(look.pitch - 0.024 * portraitFraming,-0.436,inspect);
     tmpE.set(pitch, look.yaw*(1-inspect), flight.rates.z * -0.02, 'YXZ'); tmpQ.setFromEuler(tmpE);
     camC.quaternion.copy(flight.quat).multiply(tmpQ);
-    const landscapeFov = Number(pilotAngle.value) + flight.surge * 2;
+    const landscapeFov = Number(pilotAngle.value) + 5 * THREE.MathUtils.smoothstep(flight.fwdSpeed, 60, 148) + flight.surge * 2;
     // Preserve peripheral glass on narrow screens.
     const wide = THREE.MathUtils.lerp(landscapeFov,98 + (landscapeFov-74)*0.72,portraitFraming);
     camC.fov = THREE.MathUtils.lerp(wide, 36+48*portraitFraming, inspect);

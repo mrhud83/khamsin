@@ -448,16 +448,25 @@ void main(){
     float mineral = smoothstep(0.22,0.8,0.50*layers+0.30*striation+0.2*fracture);
     exposed *= mix(vec3(0.87,0.86,0.85),vec3(0.50,0.42,0.39),flank*mineral);
     exposed *= 1.0-0.28*fissure*flank;
+    // Iron-rich seams undercut the lighter beds, including on shaded faces.
+    float seam = 1.0-smoothstep(0.015,0.095,abs(striation-0.46));
+    exposed *= mix(vec3(0.79,0.69,0.63),vec3(1.19,1.12,1.01),bed);
+    exposed *= 1.0 - flank*(0.32*seam + 0.18*fissure)*nearK;
     rock = mix(rock, exposed, sandstone*0.88);
   }
   // sand: scanned, at three scales
   vec3 sA = sampleSurface(uSandC, vW.xz/7.0).rgb, sB = sampleSurface(uSandC, vW.xz/83.0 + 0.21).rgb, sC = sampleSurface(uSandC, vW.xz/1100.0 + 0.6).rgb;
   vec3 sand = mix(sB, sA, nearK*0.6) * (0.62 + 0.9*dot(sC, vec3(0.34))) * vec3(1.15, 1.06, 0.91);
+  // Dry washes and scree use the existing rock and sand scans at different scales.
+  float wash = 1.0 - smoothstep(0.02,0.12,abs(outcrop + 0.23*(bow-0.5) - 0.47));
+  float gravel = smoothstep(0.43,0.72,0.52*fracture + 0.23*bow + 0.4*wash + slope);
+  sand = mix(sand, rD*vec3(0.79,0.60,0.43), gravel*nearK*0.43);
+  sand *= 1.0 - nearK*(0.19*wash + 0.09*fracture);
   float rockAmt = smoothstep(0.04, 0.25, slope + (rl - 0.3)*0.35 + (outcrop - 0.5)*0.18);
   rockAmt *= smoothstep(8.0, 60.0, vW.y + 40.0*(rl-0.3));
   rockAmt *= 1.0 - 0.8*smoothstep(0.45, 0.95, tn.b + (rl - 0.3)*0.6);
   rockAmt = max(rockAmt, upland*(0.61 + 0.39*smoothstep(0.03, 0.32, slope))*(1.0 - 0.25*tn.b*gully));
-  rockAmt = max(rockAmt, vRelief * (0.64 + 0.34*smoothstep(0.04, 0.66, slope)));
+  rockAmt = max(rockAmt, smoothstep(0.02,0.91,vRelief) * (0.64 + 0.34*smoothstep(0.04, 0.66, slope)));
   sand *= mix(vec3(1.0), vec3(1.20, 1.13, 1.02), smoothstep(150.0, 5300.0, dist));
   vec3 alb = mix(sand, rock, rockAmt);
   float compactedSand = (1.0 - smoothstep(1500.0, 2300.0, length(vW.xz*vec2(1.0, 1.05)))) * (0.55 + 0.45*dot(sC, vec3(0.34)));
@@ -495,6 +504,7 @@ void main(){
   alb *= ridgeTint;
   vec3 direct = uSunColor * ndl * sh * mix(1.0, litFace, max(sandstone*0.82,outerLand*upland));
   vec3 fill = ambient(N, ao, vec3(0.67, 0.525, 0.34));
+  fill *= 1.0 + sandstone*0.24;
   vec3 col = alb * (direct + fill * mix(1.0, 0.72, sandstone));
   // Unresolved sand grains contribute a broad sheen at flight distance.
   vec3 V = normalize(cameraPosition - vW);

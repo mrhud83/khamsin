@@ -34,8 +34,8 @@ export class Sortie {
       if(back) f.pos.y=w.groundHeight(f.pos.x,f.pos.z)+36.2;
       f.heading=back?Math.PI:0;
       f.quat.setFromAxisAngle(new THREE.Vector3(0,1,0),f.heading);
-      f.speed=f.fwdSpeed=back?42:36;
-      f.vel.set(0,0,back?42:-36);
+      f.speed=f.fwdSpeed=back?52:42;
+      f.vel.set(0,0,back?52:-42);
       f.agl=f.pos.y-w.groundHeight(f.pos.x,f.pos.z)-2.2;
       if(!back){
         c.runGate=0;

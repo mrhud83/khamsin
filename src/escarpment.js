@@ -10,12 +10,19 @@ const formations = [
   [-445, 2485, 233, 334, 439, 0.62],
   [-169, 2290, 238, 265, 338, -0.22],
   [-1990, 2080, 464, 335, 428, -0.42],
+  // Offset buttresses and detached stacks frame the southbound escape.
+  [-265, 3050, 225, 398, 306, -0.31],
+  [-74, 3230, 90, 149, 155, 0.26],
+  [1060, 2780, 311, 445, 408, -0.33],
+  [867, 2940, 114, 159, 205, 0.18],
+  [1110, 3550, 514, 427, 556, 0.28],
+  [682, 3650, 132, 218, 248, -0.36],
 ].map(([x, z, rx, rz, height, angle], seed) => ({
   x, z, rx, rz, height, seed, c: Math.cos(angle), s: Math.sin(angle),
   radius: Math.hypot(rx, rz) * 1.30,
 }));
 
-export const cliffBounds = { west: -3190, east: 420, south: 4330, north: 1570 };
+export const cliffBounds = { west: -3190, east: 1490, south: 4330, north: 1570 };
 
 function fade(t) {
   t = Math.max(0, Math.min(1, t));
@@ -63,8 +70,11 @@ export function rockRelief(x, z) {
     const split = (1 - fade(Math.abs(u + v * 0.36 + 0.20) / 0.13)) * fade((v - 0.05) / 0.50);
     const crown = (wide - 0.48) * 0.069 + (chip - 0.51) * (0.043 - 0.024*erodedShelf)
       - split * (0.07 - 0.035*erodedShelf) - v * 0.018;
+    // Joint-bounded slabs break the talus into ledges instead of isolated spikes.
+    const slab = Math.max(Math.abs(joints-0.52)*1.5, Math.abs(wide-0.51)*1.8);
+    const bench = fade((0.51-slab)/0.16) * fade((1.13-r)/0.07) * fade((r-0.73)/0.16);
     const fragments = fade((1.16 - r) / 0.13) * fade((r - 0.78) / 0.19)
-      * fade((chip - 0.53) / 0.40) * (0.080 - 0.046*erodedShelf);
+      * fade((chip - 0.48) / 0.40) * 0.025 + bench * (0.034 + 0.022*chip);
     relief = Math.max(relief, f.height * (talus + lowerBed + middleBed + cap + fragments
       + crown * fade((1.21 - r) / 0.58)));
   }

@@ -20,11 +20,11 @@ export class Flight {
     const x = -238, z = 1065, heading = -0.205;
     this.pos.set(x, Math.max(168, this.ground(x, z) + 58), z);
     this.quat.setFromEuler(_e.set(0, heading, 0, 'YXZ'));
-    this.vel.set(0, 0, -33).applyQuaternion(this.quat); this.rates.set(0, 0, 0);
+    this.vel.set(0, 0, -46).applyQuaternion(this.quat); this.rates.set(0, 0, 0);
     this.charge = this.surge = this.terrainAlert = 0;
     this.dashHeld = false; this.brake = 0;
     this.power = 0.45; this.beat = 7; this.sweep = 0; this.onGround = false; this.crashed = false; this.crashT = 0;
-    this.pitch = 0; this.roll = 0; this.heading = heading; this.vs = 0; this.speed = 33; this.agl = this.pos.y - GEAR - this.ground(x, z); this.fwdSpeed = 33; this.hardLanding = 0;
+    this.pitch = 0; this.roll = 0; this.heading = heading; this.vs = 0; this.speed = 46; this.agl = this.pos.y - GEAR - this.ground(x, z); this.fwdSpeed = 46; this.hardLanding = 0;
   }
   updateSkim(dt, dash) {
     if (this.crashed || this.onGround) {
@@ -32,7 +32,7 @@ export class Flight {
       this.dashHeld = dash;
       return;
     }
-    this.surge = Math.max(0, this.surge - dt / 1.35);
+    this.surge = Math.max(0, this.surge - dt / 1.65);
     // A full reserve survives the climb out. Require a new press to spend it.
     if (this.charge >= 1 && dash && !this.dashHeld) {
       this.surge = 1;
@@ -63,13 +63,15 @@ export class Flight {
 
     // attitude: rate command with assist
     const fast = clamp((this.fwdSpeed - 12) / 40, 0, 1);
+    const rush = THREE.MathUtils.smoothstep(this.fwdSpeed, 42, 142);
+    const turn = G * Math.tan(clamp(this.roll, -1.2, 1.2));
     let tp = inp.pitch * 0.85, ty = inp.yaw * 0.75, tr = -inp.roll * 1.5;
     if (this.assist && !this.onGround) {
       if (Math.abs(inp.roll) < 0.05) tr += -this.roll * 1.4;
-      if (Math.abs(inp.pitch) < 0.05) tp += (-0.02 * fast - this.pitch) * 0.9;
+      if (Math.abs(inp.pitch) < 0.05) tp += (-this.pitch) * 0.9;
       tp = clamp(tp, (-1.15 - this.pitch) * 3, (1.15 - this.pitch) * 3);
       // coordinated turn: bank turns the nose
-      ty += clamp((-G * Math.tan(clamp(this.roll, -1.2, 1.2))) / Math.max(this.fwdSpeed, 22), -0.9, 0.9) * fast * -1;
+      ty += clamp(turn * (1 + 1.4*rush) / Math.max(this.fwdSpeed, 22), -0.9, 0.9) * fast;
     }
     if (this.onGround) { tp *= 0.15; tr *= 0.15; }
     const k = Math.min(1, dt * 3.6);
@@ -91,13 +93,23 @@ export class Flight {
     this.sweep += ((Math.max(boost*0.97, this.surge, fast*0.28)*(1-this.brake)) - this.sweep) * Math.min(1, dt * 3.8);
     _a.copy(_u).multiplyScalar(26 * this.power);
     _a.y -= G;
-    _a.addScaledVector(_f, boost * 15 + this.surge * 32);
+    // Carry speed after a dive or dash, but leave slow approaches and hover alone.
+    const cruise = this.assist && !this.onGround && !inp.brake
+      ? 4.9 * THREE.MathUtils.smoothstep(this.fwdSpeed, 16, 34) : 0;
+    _a.addScaledVector(_f, cruise + boost * (44 - cruise) + this.surge * 58);
+    // Match the assisted turn rate with lateral thrust so the nose and path agree.
+    if (this.assist && rush > 0) {
+      const side = -turn * 1.4*rush;
+      _a.x += Math.cos(this.heading)*side;
+      _a.z -= Math.sin(this.heading)*side;
+    }
     // drag in body axes: slippery nose-on, draggy sideways
     _qi.copy(q).invert(); _vb.copy(this.vel).applyQuaternion(_qi);
     _vb.set(-0.022 * _vb.x * Math.abs(_vb.x) - 0.25 * _vb.x, -0.012 * _vb.y * Math.abs(_vb.y) - 0.1 * _vb.y, -0.0017 * _vb.z * Math.abs(_vb.z) - 0.035 * _vb.z);
     _a.add(_vb.applyQuaternion(q));
     // Broadside wings dissipate horizontal velocity while retaining lift.
-    const drag = this.brake * Math.min(1.85, 19 / Math.max(1, Math.hypot(this.vel.x,this.vel.z)));
+    const horizontal = Math.hypot(this.vel.x,this.vel.z);
+    const drag = this.brake * Math.min(2.6, 22 / Math.max(1,horizontal) + 0.0054*horizontal);
     _a.x -= this.vel.x * drag;
     _a.z -= this.vel.z * drag;
     this.accelBody.copy(_a).applyQuaternion(_qi);
