@@ -133,14 +133,24 @@ vec3 applyFog(vec3 col, vec3 wp){
   float dust = dist * mix(1.2e-4, 6.1e-4, smoothstep(340.0, 2560.0, dist))
     * dustRate * uDust * (1.0 - 0.61*aboveBasin);
   float mu = max(dot(dir, uSunDir), 0.0);
-  vec3 dustLight = (fogColor(dir)*0.69 + vec3(0.245, 0.160, 0.083) * (1.0 + uDaylight*0.80)) * (1.0 + 1.00*pow(mu, 13.0));
+  float forwardGlow = pow(mu, 13.0);
+  vec3 dustLight = (fogColor(dir)*0.69 + vec3(0.245, 0.160, 0.083) * (1.0 + uDaylight*0.80)) * (1.0 + forwardGlow);
   // Sun-facing dust is luminous, with darker cross-lit drifts.
   float glancing = pow(mu, 15.0)*(1.0-abs(uDaylight));
   dustLight = mix(dustLight,vec3(0.31,0.34,0.38),0.30*(1.0-mu)*(1.0-abs(uDaylight)));
   dustLight += uSunColor*glancing*0.18;
+  #ifdef MOUNTAIN_AIR
+  // Thin the bright veil above the valley, keeping the storm front at full density.
+  float ridgeAir = smoothstep(85.0, 590.0, wp.y) * smoothstep(1100.0, 4200.0, dist);
+  haze *= 1.0 - 0.44*ridgeAir;
+  dust *= 1.0 - 0.50*ridgeAir;
+  #endif
   dust += airborneSand(dir,dist);
   float total = haze + dust;
   vec3 scatter = mix(fogColor(dir), dustLight, dust/max(total, 1e-4));
+  #ifdef MOUNTAIN_AIR
+  scatter *= 1.0 - ridgeAir*(0.16 + 0.32*forwardGlow);
+  #endif
   float transmittance = exp(-total);
   vec3 hazed = col*transmittance + scatter*(1.0 - transmittance);
   #ifdef TERRACE_FOG
@@ -360,6 +370,7 @@ ${BOOM}
 uniform sampler2D uTN; uniform sampler2D uLM, uRelief, uSandC, uSandN, uRippleN, uRockC, uRockN, uRock2C, uCliffC, uCliffN;
 uniform float uTerrainHalf;
 #define TERRACE_FOG
+#define MOUNTAIN_AIR
 ${ATMO}${SHADOW}${TRI}
 void main(){
   vec2 tuv = vW.xz/(uTerrainHalf*2.0) + 0.5;
@@ -383,6 +394,10 @@ void main(){
   // The far field keeps the original silhouettes, erosion, sun and
   // occlusion. Individual grain, ripples and multi-scale normal maps
   // are below a pixel here. Crossfade as the pilot closes in.
+  // Keep the broad shadow and mineral values continuous through the LOD blend.
+  float highRock = smoothstep(95.0, 355.0, vW.y);
+  vec3 ridgeTint = mix(vec3(1.0),vec3(0.68,0.72,0.79),outerLand*highRock*(1.0-vRelief));
+  ridgeTint *= mix(vec3(1.0),vec3(0.77,0.73,0.69),highRock);
   vec3 farColor = vec3(0.0);
   float distant = smoothstep(1750.0,3000.0,dist);
   if (distant>0.0) {
@@ -390,9 +405,11 @@ void main(){
     vec2 bed = vec2((vW.x-vW.z)*0.0017, vW.y*0.008+dot(vW.xz,vec2(0.001,-0.00068)));
     float grain = textureLod(uRockC,bed,3.0).g;
     vec3 rock = vec3(0.37,0.308,0.231)*(0.71+grain*0.66)*(1.12-0.34*relief.g);
+    float channel = smoothstep(0.52,0.84,relief.g)*highRock*(1.0-vRelief);
+    rock *= 1.0-0.26*channel;
     vec3 sand = textureLod(uSandC,vW.xz/320.0,5.0).rgb*vec3(1.12,1.03,0.93);
     vec3 direct = uSunColor*max(0.0,dot(Ng,uSunDir))*mix(relief.r,1.0,vRelief)*cloudTransmission(vW);
-    farColor = mix(sand,rock,stone)*(direct+ambient(Ng,lm.g,vec3(0.67,0.525,0.34)));
+    farColor = mix(sand,rock,stone)*ridgeTint*(direct+ambient(Ng,lm.g*(1.0-0.25*channel),vec3(0.67,0.525,0.34)));
     if(dist>=3000.0){ outColor=vec4(applyFog(farColor,vW),1.0); return; }
   }
   vec3 w = triW(Ng);
@@ -481,7 +498,7 @@ void main(){
   ao *= (1.0 - vRelief*slope*(0.11 + 0.19*fracture)) * (1.0 - upland*gully*0.26);
   float litFace = smoothstep(-0.19, 0.14, dot(Ng, uSunDir));
   // Reduce chalky highlights on distant slopes, retaining the large rock planes.
-  alb *= mix(vec3(1.0),vec3(0.68,0.72,0.79),outerLand*upland);
+  alb *= ridgeTint;
   vec3 direct = uSunColor * ndl * sh * mix(1.0, litFace, max(sandstone*0.82,outerLand*upland));
   vec3 fill = ambient(N, ao, vec3(0.67, 0.525, 0.34));
   vec3 col = alb * (direct + fill * mix(1.0, 0.72, sandstone));
