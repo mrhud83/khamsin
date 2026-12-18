@@ -297,10 +297,10 @@ function glassMaterial(envCube, dirt, sunDirection) {
         float seal = 1.0 - smoothstep(0.005, 0.092, edge + d1.r*0.045);
         float film = d1.r*0.17 + d2.r*0.065 + 0.52*seal;
         float scratches = (d2.g*0.55 + d1.g*0.35);
-        float speck = smoothstep(0.48, 0.87, d1.b)*0.16;
+        float speck = smoothstep(0.42, 0.91, d1.b)*0.07;
         float toSun = max(dot(-V, uSunDir), 0.0);
         vec3 dustCol = vec3(0.75, 0.67, 0.54);
-        float glare = uSunVis*(0.16*pow(toSun, 4.0) + 1.9*pow(toSun, 46.0) + 25.0*pow(toSun, 520.0));
+        float glare = uSunVis*(0.16*pow(toSun, 4.0) + 1.9*pow(toSun, 46.0) + 8.5*pow(toSun, 350.0));
         vec3 col = refl*fres + cabin*(0.06*uInside);
         col += dustCol*(film + speck)*(0.042 + 0.07*uSunVis + glare*0.42);
         col += vec3(1.0, 0.91, 0.77)*scratches*(0.004 + glare*0.16 + fres*0.028);

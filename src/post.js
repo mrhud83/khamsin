@@ -16,6 +16,23 @@ export class Post {
     this.scene = new THREE.Scene(); this.scene.add(this.quad);
     this.cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
     this.exposure = daylightExposure(1);
+    // Limit isolated HDR samples before both the film curve and bloom extraction.
+    // Continuous highlights on rails, gauges and the solar disc retain their energy.
+    this.resolve = pass(`precision highp float; in vec2 vUv; out vec4 o;
+      uniform sampler2D t; uniform vec2 px;
+      float peak(vec3 c) { return max(c.r, max(c.g, c.b)); }
+      void main() {
+        vec3 c = texture(t, vUv).rgb;
+        float energy = peak(c);
+        if (energy > 0.95) {
+          vec2 x = vec2(px.x, 0.0), y = vec2(0.0, px.y);
+          float support = max(max(peak(texture(t,vUv+x).rgb), peak(texture(t,vUv-x).rgb)),
+                              max(peak(texture(t,vUv+y).rgb), peak(texture(t,vUv-y).rgb)));
+          float ceiling = 0.62 + support*1.65;
+          c *= min(1.0, ceiling/energy);
+        }
+        o = vec4(c, 1.0);
+      }`, { t: { value: null }, px: { value: new THREE.Vector2() } });
     this.down = pass(`precision highp float; in vec2 vUv; out vec4 o; uniform sampler2D t; uniform vec2 px; uniform float first;
       vec3 highlights(vec3 rgb) {
         rgb = min(rgb, vec3(28.0));
@@ -38,7 +55,7 @@ export class Post {
         o = vec4(mix(texture(base, vUv).rgb, s/16.0, mixk), 1.0);
       }`, { t: { value: null }, base: { value: null }, px: { value: new THREE.Vector2() }, mixk: { value: 0.6 } });
     this.final = pass(`precision highp float; in vec2 vUv; out vec4 o;
-      uniform sampler2D t; uniform sampler2D bloom; uniform sampler2D halation; uniform float exposure; uniform float time; uniform vec2 res; uniform vec2 sunUv; uniform float sunVis;
+      uniform sampler2D t; uniform sampler2D bloom; uniform sampler2D halation; uniform float exposure; uniform vec2 res; uniform vec2 sunUv; uniform float sunVis;
       vec3 film(vec3 x){ return clamp(x*(2.51*x+0.03)/(x*(2.43*x+0.59)+0.14), 0.0, 1.0); }
       float h(vec2 p){ vec3 p3 = fract(vec3(p.xyx)*0.1031); p3 += dot(p3, p3.yzx+33.33); return fract((p3.x+p3.y)*p3.z); }
       void main(){
@@ -77,16 +94,18 @@ export class Post {
         col *= mix(vec3(1.01, 0.99, 0.95), vec3(1.03, 1.0, 0.93), smoothstep(0.07, 0.63, l0));
         col = pow(col, vec3(1.0/2.2));
         float lum = dot(col, vec3(0.3, 0.59, 0.11));
-        col += (h(gl_FragCoord.xy + fract(time)*97.0) - 0.5)*0.014*(1.0 - 0.7*lum);
+        col += (h(gl_FragCoord.xy) - 0.5)*0.0035*(1.0 - 0.7*lum);
         o = vec4(col, 1.0);
-      }`, { t: { value: null }, bloom: { value: null }, halation: { value: null }, exposure: { value: 1 }, time: { value: 0 }, res: { value: new THREE.Vector2() }, sunUv: { value: new THREE.Vector2(0.5, 0.5) }, sunVis: { value: 0 } });
+      }`, { t: { value: null }, bloom: { value: null }, halation: { value: null }, exposure: { value: 1 }, res: { value: new THREE.Vector2() }, sunUv: { value: new THREE.Vector2(0.5, 0.5) }, sunVis: { value: 0 } });
     this.resize(1, 1);
   }
   resize(w, h) {
     this.w = w; this.h = h;
-    if (this.main) { this.main.dispose(); this.chain.forEach((c) => c.dispose()); this.ups.forEach((c) => c.dispose()); }
+    if (this.main) { this.main.dispose(); this.resolved.dispose(); this.chain.forEach((c) => c.dispose()); this.ups.forEach((c) => c.dispose()); }
     const opt = { type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false };
     this.main = new THREE.WebGLRenderTarget(w, h, { ...opt, depthBuffer: true, samples: this.q.msaa });
+    this.resolved = new THREE.WebGLRenderTarget(w, h, opt);
+    this.resolve.uniforms.px.value.set(1 / w, 1 / h);
     this.chain = []; this.ups = [];
     let cw = w, chh = h;
     for (let i = 0; i < 6; i++) {
@@ -97,9 +116,11 @@ export class Post {
     this.final.uniforms.res.value.set(w, h);
   }
   blit(mat, target) { this.quad.material = mat; this.r.setRenderTarget(target); this.r.render(this.scene, this.cam); }
-  render(time) {
+  render() {
     const r = this.r;
-    let src = this.main.texture, sw = this.w, sh = this.h;
+    this.resolve.uniforms.t.value = this.main.texture;
+    this.blit(this.resolve, this.resolved);
+    let src = this.resolved.texture, sw = this.w, sh = this.h;
     for (let i = 0; i < this.chain.length; i++) {
       const u = this.down.uniforms; u.t.value = src; u.px.value.set(0.5 / sw, 0.5 / sh); u.first.value = i === 0 ? 1 : 0;
       this.blit(this.down, this.chain[i]);
@@ -111,7 +132,7 @@ export class Post {
       u.px.value.set(1 / this.chain[i + 1].width, 1 / this.chain[i + 1].height);
       this.blit(this.up, this.ups[i]); low = this.ups[i].texture;
     }
-    const f = this.final.uniforms; f.t.value = this.main.texture; f.bloom.value = low; f.halation.value = this.ups[3].texture; f.exposure.value = this.exposure; f.time.value = time;
+    const f = this.final.uniforms; f.t.value = this.resolved.texture; f.bloom.value = low; f.halation.value = this.ups[3].texture; f.exposure.value = this.exposure;
     this.blit(this.final, null);
     r.setRenderTarget(null);
   }

@@ -342,7 +342,7 @@ function render(dt) {
   renderer.render(world.scene, camW);
   if (view === 'cockpit') renderer.clearDepth();
   renderer.render(acScene, camC);
-  post.render(time);
+  post.render();
 }
 function frame(now) {
   requestAnimationFrame(frame);

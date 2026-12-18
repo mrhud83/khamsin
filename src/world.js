@@ -344,9 +344,11 @@ void main(){
   vec3 direct = uSunColor * ndl * sh * mix(1.0, litFace, sandstone*0.82);
   vec3 fill = ambient(N, ao, vec3(0.67, 0.525, 0.34));
   vec3 col = alb * (direct + fill * mix(1.0, 0.72, sandstone));
-  // faint glitter of sand grains facing the sun
+  // Unresolved sand grains contribute a broad sheen at flight distance.
   vec3 V = normalize(cameraPosition - vW);
-  float spec = pow(max(dot(reflect(-uSunDir, N), V), 0.0), 24.0) * (1.0 - rockAmt) * sh * 0.10;
+  vec3 sandReflection = normalize(mix(Ng, N, 0.28 + 0.72*nearK));
+  float spec = pow(max(dot(reflect(-uSunDir, sandReflection), V), 0.0), mix(10.0, 20.0, nearK))
+    * (1.0 - rockAmt) * sh * mix(0.027, 0.066, nearK);
   col += uSunColor * spec;
   outColor = vec4(applyFog(col, vW), 1.0);
 }`;
@@ -603,7 +605,7 @@ export async function buildWorld(renderer, quality, progress) {
 
   // beacons
   const bGeo = new THREE.SphereGeometry(0.9, 8, 6);
-  const bMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(9, 1.1, 0.5) });
+  const bMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.70, 0.23, 0.075) });
   const beacons = new THREE.InstancedMesh(bGeo, bMat, cit.beacons.length);
   const m4 = new THREE.Matrix4();
   cit.beacons.forEach((p, i) => { m4.makeTranslation(p.x, p.y, p.z); beacons.setMatrixAt(i, m4); });
@@ -620,15 +622,13 @@ export async function buildWorld(renderer, quality, progress) {
   const shipGeo = new THREE.SphereGeometry(1, 10, 6); shipGeo.scale(11, 7, 46);
   const SHIPS = [[1900, 620, 0.011, 0.0], [2600, 880, -0.008, 2.1], [3400, 1150, 0.006, 4.0], [1500, 420, -0.014, 5.2], [4600, 1500, 0.005, 1.0]];
   const ships = new THREE.InstancedMesh(shipGeo, shipMat, SHIPS.length); ships.frustumCulled = false; scene.add(ships);
-  const shipLamps = new THREE.InstancedMesh(new THREE.SphereGeometry(1.6, 6, 4), new THREE.MeshBasicMaterial({ color: new THREE.Color(10, 1.2, 0.5) }), SHIPS.length); shipLamps.frustumCulled = false; scene.add(shipLamps);
   const sm = new THREE.Matrix4(), sq = new THREE.Quaternion(), sp = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1), yAxis = new THREE.Vector3(0, 1, 0);
   function updateTraffic(t) {
     SHIPS.forEach(([r, y, w, ph], i) => {
       const a = ph + t * w; sp.set(Math.cos(a) * r, y + Math.sin(t * 0.05 + i) * 20, -200 + Math.sin(a) * r * 0.8);
       sq.setFromAxisAngle(yAxis, -a + (w > 0 ? Math.PI : 0)); sm.compose(sp, sq, one); ships.setMatrixAt(i, sm);
-      const on = (t * 0.8 + i * 0.37) % 1 < 0.12 ? 1 : 0.001; sp.y -= 8; sm.compose(sp, sq, one.clone().multiplyScalar(on)); shipLamps.setMatrixAt(i, sm);
     });
-    ships.instanceMatrix.needsUpdate = true; shipLamps.instanceMatrix.needsUpdate = true;
+    ships.instanceMatrix.needsUpdate = true;
   }
   updateTraffic(0);
 
