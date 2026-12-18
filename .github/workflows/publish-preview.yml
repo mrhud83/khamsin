@@ -17,7 +17,8 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: Check out pinned Khamsin preview
+        uses: actions/checkout@v4
         with:
           # Build the reviewed working branch revision without merging it.
           ref: 29332b1e1fabc2fc49b445aa301f48b698eb1a59
