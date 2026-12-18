@@ -1,14 +1,22 @@
 import * as THREE from 'three';
 import { loadTerrain } from './terrain.js';
+import { SURFACE_SAMPLING } from './surface-sampling.js';
 import { loadCitadel, HM_HALF, HM_CX, HM_CZ } from './citadel.js';
 
-export const SUN_DIR = new THREE.Vector3(-0.83, 0.37, 0.36).normalize();
-export const SUN_COLOR = new THREE.Vector3(1.0, 0.86, 0.66).multiplyScalar(2.7);
+export const TIME_OF_DAY = {
+  dawn: { direction: [0.92, 0.12, -0.39], color: [3.2, 1.88, 1.17], daylight: 0.09 },
+  noon: { direction: [-0.34, 0.88, -0.32], color: [3.73, 3.52, 3.13], daylight: 1.0 },
+  afternoon: { direction: [-0.90, 0.31, 0.31], color: [3.91, 3.14, 2.18], daylight: 0.45 },
+  sunset: { direction: [-0.967, 0.045, 0.246], color: [3.75, 2.663, 1.612], daylight: 0 },
+  dusk: { direction: [-0.95, -0.046, 0.30], color: [0, 0, 0], daylight: -1 },
+};
 
 const ATMO = /* glsl */`
 uniform vec3 uSunDir;
 uniform float uTime;
-const vec3 SUN_COL = vec3(${SUN_COLOR.x.toFixed(3)}, ${SUN_COLOR.y.toFixed(3)}, ${SUN_COLOR.z.toFixed(3)});
+uniform vec3 uSunColor;
+uniform float uDaylight;
+uniform float uDust;
 float hash11(float p){ p = fract(p*0.1031); p *= p+33.33; p *= p+p; return fract(p); }
 float hash21(vec2 p){ vec3 p3 = fract(vec3(p.xyx)*0.1031); p3 += dot(p3, p3.yzx+33.33); return fract((p3.x+p3.y)*p3.z); }
 float vnoise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
@@ -16,23 +24,64 @@ float vnoise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
 vec3 skyBase(vec3 d){
   float mu = max(dot(d, uSunDir), 0.0);
   float h = max(d.y, 0.0);
-  vec3 zen = vec3(0.17, 0.25, 0.37);
-  vec3 mid = vec3(0.42, 0.47, 0.51);
-  vec3 hor = vec3(0.88, 0.77, 0.62);
-  float t = pow(1.0 - h, 3.2);
-  vec3 c = mix(zen, mid, smoothstep(0.0, 0.75, t));
-  c = mix(c, hor, pow(t, 4.0));
-  c += vec3(1.0, 0.72, 0.42) * (0.30*pow(mu, 5.0) + 0.9*pow(mu, 40.0)) * (0.35 + 0.65*t);
+  vec3 zen = vec3(0.157, 0.150, 0.131);
+  vec3 mid = vec3(0.222, 0.203, 0.169);
+  vec3 hor = vec3(0.43, 0.344, 0.251);
+  vec3 c = mix(zen, mid, exp(-h*3.2));
+  c = mix(c, hor, exp(-h*13.0));
+  float day = max(uDaylight, 0.0), dusk = max(-uDaylight, 0.0);
+  vec3 clearSky = mix(vec3(0.21, 0.36, 0.54), vec3(0.82, 0.84, 0.81), exp(-h*4.0));
+  c = mix(c, clearSky, day*0.70);
+  vec3 duskSky = mix(vec3(0.050, 0.061, 0.087), vec3(0.16, 0.109, 0.089), exp(-h*10.0));
+  c = mix(c, duskSky, dusk);
+  c += vec3(1.0, 0.68, 0.38) * mix(1.0, 0.44, abs(uDaylight)) * (0.13*pow(mu, 7.0) + 1.38*pow(mu, 160.0)) * (0.20 + 0.80*exp(-h*5.0));
   return c;
 }
-vec3 fogColor(vec3 d){ return skyBase(normalize(vec3(d.x, max(d.y, 0.0)*0.12, d.z))) * 0.94; }
+vec3 fogColor(vec3 d){
+  float mu = max(dot(d, uSunDir), 0.0);
+  vec3 ambient = vec3(0.34, 0.287, 0.225);
+  ambient = mix(ambient, vec3(0.67, 0.70, 0.71), max(uDaylight, 0.0));
+  ambient = mix(ambient, vec3(0.091, 0.089, 0.105), max(-uDaylight, 0.0));
+  return ambient + vec3(0.31, 0.195, 0.081)*pow(mu, 13.0)*(1.0 - abs(uDaylight)*0.78);
+}
+float windDust(vec3 p){
+  // Broad sheets of grit drift along the basin. Wind stretches the density
+  // field and carries the finer streaks across it at a different speed.
+  vec2 drift = p.xz - uTime*vec2(18.0, -6.0) + p.y*vec2(0.55, -0.24);
+  vec2 q = vec2(dot(drift, vec2(0.95, -0.31)), dot(drift, vec2(0.31, 0.95)));
+  float bank = vnoise(q / vec2(860.0, 195.0) + vec2(0.0, p.y/190.0));
+  float strands = vnoise(q / vec2(325.0, 57.0) + vec2(p.y/106.0 - uTime*0.022, 13.7));
+  float cover = smoothstep(0.26, 0.72, 0.70*bank + 0.30*strands);
+  float suspended = (0.17 + 1.52*cover) * exp(-max(0.0, p.y - 54.0)/262.0);
+  float skirt = (0.20 + 0.75*strands) * exp(-abs(p.y - 21.0 - 25.0*bank)/55.0);
+  return suspended + skirt;
+}
 vec3 applyFog(vec3 col, vec3 wp){
-  vec3 v = wp - cameraPosition; float dist = length(v); vec3 dir = v/dist;
-  const float b = 1.0/1250.0;
-  float vy = abs(v.y) < 1.0 ? 1.0 : v.y;
-  float amt = 1.15e-4 * exp(-cameraPosition.y*b) * (1.0 - exp(-vy*b))/(vy*b) * dist + 6.0e-6*dist;
-  float T = exp(-amt);
-  return col*T + fogColor(dir)*(1.0 - T);
+  vec3 ray = wp - cameraPosition;
+  float dist = max(length(ray), 1e-3);
+  vec3 dir = ray/dist;
+  float lowY = max(0.0, min(cameraPosition.y, wp.y));
+  float dy = abs(ray.y);
+  float air = dy > 1.0 ? 1200.0 * (1.0 - exp(-dy/1200.0))/dy : 1.0;
+  float haze = dist * (1.55e-5 + 8.1e-5*exp(-lowY/1200.0)*air);
+
+  // Sample along the actual sightline so foreground rocks occlude the dust.
+  // Fade the variation at the horizon where the individual sheets overlap.
+  float dustRate = 0.0;
+  if (uDust > 0.0 && dist > 18.0 && dist < 14000.0) {
+    dustRate = (windDust(cameraPosition + ray*0.21)
+      + windDust(cameraPosition + ray*0.54)
+      + windDust(cameraPosition + ray*0.86)) / 3.0;
+    dustRate *= smoothstep(18.0, 90.0, dist) * (1.0 - smoothstep(9500.0, 14000.0, dist));
+  }
+  float dust = dist * mix(3.0e-4, 9.6e-4, smoothstep(480.0, 2820.0, dist)) * dustRate * uDust;
+  float mu = max(dot(dir, uSunDir), 0.0);
+  vec3 dustLight = (fogColor(dir)*0.69 + vec3(0.245, 0.160, 0.083) * (1.0 + uDaylight*0.80)) * (1.0 + 1.00*pow(mu, 13.0));
+  float total = haze + dust;
+  vec3 scatter = mix(fogColor(dir), dustLight, dust/max(total, 1e-4));
+  float transmittance = exp(-total);
+  vec3 hazed = col*transmittance + scatter*(1.0 - transmittance);
+  return mix(hazed, skyBase(dir), smoothstep(12000.0, 47000.0, dist));
 }
 `;
 
@@ -97,26 +146,38 @@ float heightAO(vec3 P, vec3 N){
 `;
 
 const TRI = /* glsl */`
+${SURFACE_SAMPLING}
 vec3 triW(vec3 n){ vec3 w = pow(abs(n), vec3(5.0)); return w/(w.x+w.y+w.z); }
-vec3 triC(sampler2D t, vec3 p, vec3 w){ return texture(t,p.zy).rgb*w.x + texture(t,p.xz).rgb*w.y + texture(t,p.xy).rgb*w.z; }
+vec3 triC(sampler2D t, vec3 p, vec3 w){
+  return sampleSurface(t,p.zy).rgb*w.x + sampleSurface(t,p.xz).rgb*w.y + sampleSurface(t,p.xy).rgb*w.z;
+}
 vec3 triN(sampler2D t, vec3 p, vec3 n, vec3 w, float k){
-  vec3 tx = texture(t,p.zy).xyz*2.0-1.0, ty = texture(t,p.xz).xyz*2.0-1.0, tz = texture(t,p.xy).xyz*2.0-1.0;
+  // Keep the warp on the normal maps as well. One fetch per axis is sufficient
+  // for the fine microrelief, which is already mixed at several physical scales.
+  vec3 tx = texture(t,surfaceWarp(p.zy)).xyz*2.0-1.0;
+  vec3 ty = texture(t,surfaceWarp(p.xz)).xyz*2.0-1.0;
+  vec3 tz = texture(t,surfaceWarp(p.xy)).xyz*2.0-1.0;
   tx.xy *= k; ty.xy *= k; tz.xy *= k;
   tx = vec3(tx.xy + n.zy, abs(tx.z)*n.x); ty = vec3(ty.xy + n.xz, abs(ty.z)*n.y); tz = vec3(tz.xy + n.xy, abs(tz.z)*n.z);
   return normalize(tx.zyx*w.x + ty.xzy*w.y + tz.xyz*w.z);
 }
 vec3 ambient(vec3 N, float ao, vec3 bounceAlb){
-  vec3 sky = mix(vec3(0.36,0.40,0.46), vec3(0.20,0.30,0.50), clamp(N.y,0.0,1.0)) * 0.62;
-  vec3 gnd = bounceAlb * SUN_COL * 0.11;
+  vec3 sky = mix(vec3(0.245,0.224,0.185), vec3(0.214,0.204,0.184), clamp(N.y,0.0,1.0)) * 0.67;
+  sky = mix(sky, vec3(0.30, 0.38, 0.48), max(uDaylight, 0.0));
+  sky = mix(sky, vec3(0.097, 0.106, 0.136), max(-uDaylight, 0.0));
+  vec3 gnd = bounceAlb * (uSunColor + max(-uDaylight, 0.0)*0.30) * 0.11;
   return (sky*(0.5+0.5*N.y) + gnd*(1.0 - 0.5*N.y)) * ao + gnd*(1.0-ao)*0.5;
 }
 `;
 
 const VERT = /* glsl */`
-out vec3 vW;
+in float aRelief;
+out vec3 vW; out vec3 vGroundN; out float vRelief;
 void main(){
   vec4 w = modelMatrix * vec4(position, 1.0);
   vW = w.xyz;
+  vGroundN = aRelief > 0.0 ? normal : vec3(0.0,1.0,0.0);
+  vRelief = aRelief;
   gl_Position = projectionMatrix * viewMatrix * w;
 }`;
 const CIT_VERT = /* glsl */`
@@ -131,8 +192,8 @@ void main(){
 
 const TERRAIN_FRAG = /* glsl */`
 precision highp float;
-in vec3 vW; out vec4 outColor;
-uniform sampler2D uTN; uniform sampler2D uLM, uSandC, uSandN, uRippleN, uRockC, uRockN, uRock2C;
+in vec3 vW; in vec3 vGroundN; in float vRelief; out vec4 outColor;
+uniform sampler2D uTN; uniform sampler2D uLM, uRelief, uSandC, uSandN, uRippleN, uRockC, uRockN, uRock2C, uCliffC, uCliffN;
 uniform float uTerrainHalf;
 ${ATMO}${SHADOW}${TRI}
 void main(){
@@ -144,43 +205,98 @@ void main(){
   vec3 Ng = normalize(vec3(nxz.x, sqrt(max(1.0 - dot(nxz, nxz), 0.02)), nxz.y));
   float dist = length(vW - cameraPosition);
   vec4 lm = texture(uLM, tuv);
-  if (max(abs(tuv.x - 0.5), abs(tuv.y - 0.5)) > 0.5) { lm = vec4(1.0); tn.b = 1.0; }
+  vec2 relief = texture(uRelief, tuv).rg;
+  if (max(abs(tuv.x - 0.5), abs(tuv.y - 0.5)) > 0.5) {
+    lm = vec4(1.0); tn.b = 1.0; relief = vec2(1.0, 0.5);
+  }
+  Ng = normalize(mix(Ng, normalize(vGroundN), vRelief));
   float slope = 1.0 - Ng.y;
   vec3 w = triW(Ng);
   // rock: scanned strata, grey source recoloured to the desert's iron sandstone
   float nearK = 1.0 - smoothstep(250.0, 1400.0, dist);
   vec3 rA = triC(uRockC, vW/41.0, w), rB = triC(uRockC, vW/397.0 + 0.37, w), rD = triC(uRock2C, vW/9.0, w);
   float rl = dot(mix(rA, rD*1.25, nearK*0.5), vec3(0.34)) * (0.45 + 1.5*dot(rB, vec3(0.34)));
-  float band = texture(uRockC, vec2(vW.y/260.0 + 0.02*sin(vW.x/900.0), (vW.x + vW.z)/5200.0)).g;
-  vec3 rockCol = mix(vec3(1.12, 0.74, 0.50), vec3(1.25, 1.02, 0.78), smoothstep(0.18, 0.5, band));
-  vec3 rock = rockCol * pow(rl*2.6, 1.35) * 0.34;
+  float band = sampleSurface(uRockC, vec2(vW.y/260.0 + 0.02*sin(vW.x/900.0), (vW.x + vW.z)/5200.0)).g;
+  // Inclined bedding and broad unwrapped changes across entire mountain faces.
+  float strike = (vW.y + dot(vW.xz, vec2(0.11, -0.068))) / 57.0;
+  float layers = vnoise(vec2(strike, dot(vW.xz, vec2(0.0016, 0.0011))));
+  float outcrop = vnoise(vW.xz/680.0 + vW.y*0.0017);
+  vec3 rockCol = mix(vec3(0.92, 0.75, 0.56), vec3(1.21, 1.01, 0.73), smoothstep(0.18, 0.55, band));
+  vec3 rock = rockCol * pow(max(rl*2.6, 0.0), 1.06) * (0.23 + 0.14*layers + 0.12*outcrop);
+  float upland = smoothstep(115.0, 320.0, vW.y) * (1.0 - vRelief);
+  float gully = smoothstep(0.52, 0.84, relief.g);
+  float crest = 1.0 - smoothstep(0.24, 0.48, relief.g);
+  // The eroded faces expose pale bedding at the crests, with darker material
+  // accumulating in the runoff channels. Give these shapes room to read at distance.
+  vec3 uplandStone = mix(vec3(0.28, 0.238, 0.184), vec3(0.48, 0.421, 0.328), smoothstep(0.15, 0.77, 0.65*layers + 0.35*outcrop));
+  uplandStone *= (0.83 + 0.41*smoothstep(0.17, 0.53, rl)) * (1.0 + 0.17*crest - 0.34*gully);
+  rock = mix(rock, uplandStone, upland*0.82);
+  // Mineral beds follow altitude and bow across individual cliff faces.
+  float bow = vnoise(vW.xz/190.0);
+  float strata = (vW.y + dot(vW.xz, vec2(-0.016, 0.048)) + bow*13.0) / 18.0;
+  float striation = vnoise(vec2(strata, bow*1.4));
+  float bed = smoothstep(0.28, 0.67, striation);
+  float fissure = 1.0 - smoothstep(0.10, 0.4, abs(vnoise(vec2((vW.x + vW.z*0.44)/12.0, vW.y/74.0)) - 0.49) * 2.0);
+  float fracture = vnoise(vW.xz/37.0 + vW.y*0.041);
+  // Bind the close sandstone surface to world-space bedding, so it follows
+  // the stepped rock body instead of sliding or repeating across the view.
+  vec3 cliffUV = vW / vec3(37.0, 31.0, 41.0) + vec3(bow*0.28, outcrop*0.41, fracture*0.13);
+  float sandstone = smoothstep(0.07, 0.79, vRelief);
+  if (sandstone > 0.001) {
+    vec3 bedAlbedo = triC(uCliffC, cliffUV, w);
+    float flake = vnoise(vec2(vW.x + 0.40*vW.z, vW.y + 0.69*vW.z)/13.0);
+    float exfoliation = smoothstep(0.18, 0.78, flake);
+    float mineralTint = 0.57 + outcrop*0.28 + bed*0.24 + exfoliation*0.18 - fissure*fracture*slope*0.23;
+    vec3 exposed = bedAlbedo * mineralTint * vec3(0.98, 0.88, 0.74);
+    rock = mix(rock, exposed, sandstone*0.88);
+  }
   // sand: scanned, at three scales
-  vec3 sA = texture(uSandC, vW.xz/7.0).rgb, sB = texture(uSandC, vW.xz/83.0 + 0.21).rgb, sC = texture(uSandC, vW.xz/1100.0 + 0.6).rgb;
-  vec3 sand = mix(sB, sA, nearK*0.6) * (0.62 + 0.9*dot(sC, vec3(0.34))) * vec3(1.22, 0.98, 0.76);
-  float rockAmt = smoothstep(0.07, 0.22, slope + (rl - 0.3)*0.5 + (dot(sC,vec3(0.33))-0.5)*0.15);
+  vec3 sA = sampleSurface(uSandC, vW.xz/7.0).rgb, sB = sampleSurface(uSandC, vW.xz/83.0 + 0.21).rgb, sC = sampleSurface(uSandC, vW.xz/1100.0 + 0.6).rgb;
+  vec3 sand = mix(sB, sA, nearK*0.6) * (0.62 + 0.9*dot(sC, vec3(0.34))) * vec3(1.15, 1.06, 0.91);
+  float rockAmt = smoothstep(0.04, 0.25, slope + (rl - 0.3)*0.35 + (outcrop - 0.5)*0.18);
   rockAmt *= smoothstep(8.0, 60.0, vW.y + 40.0*(rl-0.3));
   rockAmt *= 1.0 - 0.8*smoothstep(0.45, 0.95, tn.b + (rl - 0.3)*0.6);
+  rockAmt = max(rockAmt, upland*(0.61 + 0.39*smoothstep(0.03, 0.32, slope))*(1.0 - 0.25*tn.b*gully));
+  rockAmt = max(rockAmt, vRelief * (0.64 + 0.34*smoothstep(0.04, 0.66, slope)));
+  sand *= mix(vec3(1.0), vec3(1.20, 1.13, 1.02), smoothstep(150.0, 5300.0, dist));
   vec3 alb = mix(sand, rock, rockAmt);
-  float packed = (1.0 - smoothstep(1500.0, 2300.0, length(vW.xz*vec2(1.0, 1.05)))) * (0.55 + 0.45*dot(sC, vec3(0.34)));
-  alb *= mix(1.0, 0.86, packed);
+  float compactedSand = (1.0 - smoothstep(1500.0, 2300.0, length(vW.xz*vec2(1.0, 1.05)))) * (0.55 + 0.45*dot(sC, vec3(0.34)));
+  alb *= mix(1.0, 0.86, compactedSand);
   // normals
-  vec3 nBig = triN(uRockN, vW/397.0 + 0.37, Ng, w, 2.6);
-  vec3 nRock = triN(uRockN, vW/41.0, nBig, w, 1.6);
+  vec3 nBig = triN(uRockN, vW/397.0 + 0.37, Ng, w, 1.28);
+  vec3 nRock = triN(uRockN, vW/41.0, nBig, w, 1.25);
   vec3 nRock2 = triN(uRockN, vW/9.0, Ng, w, 1.0);
   nRock = normalize(mix(nRock, nRock2, nearK*0.5));
-  vec3 ts = texture(uSandN, vW.xz/7.0).xyz*2.0-1.0;
-  vec3 tr = texture(uRippleN, vW.xz/31.0).xyz*2.0-1.0;
-  vec3 tr2 = texture(uRippleN, vW.xz/190.0 + 0.4).xyz*2.0-1.0;
+  if (sandstone > 0.001) {
+    vec3 cliffNormal = triN(uCliffN, cliffUV, Ng, w, 1.22 + nearK*0.51);
+    if (dist < 620.0) {
+      // Finer broken edges have their own normal scale, distinct from the large beds.
+      vec3 freshFace = triN(uCliffN, cliffUV*3.75 + vec3(0.32, 0.72, 0.17), Ng, w, 0.77);
+      cliffNormal = normalize(cliffNormal + (freshFace - Ng)*0.53*(1.0 - smoothstep(160.0, 620.0, dist)));
+    }
+    nRock = normalize(mix(nRock, cliffNormal, sandstone*0.82));
+  }
+  vec3 ts = texture(uSandN, surfaceWarp(vW.xz/7.0)).xyz*2.0-1.0;
+  vec3 tr = texture(uRippleN, surfaceWarp(vW.xz/31.0)).xyz*2.0-1.0;
+  vec3 tr2 = texture(uRippleN, surfaceWarp(vW.xz/190.0 + 0.4)).xyz*2.0-1.0;
   vec3 nSand = normalize(Ng + vec3(ts.x, 0.0, -ts.y)*0.5*nearK + vec3(tr.x, 0.0, -tr.y)*0.16*(1.0 - smoothstep(600.0, 3000.0, dist)) + vec3(tr2.x, 0.0, -tr2.y)*0.30);
+  float beddingEdge = (vnoise(vec2(strata - 0.09, bow*1.4)) - vnoise(vec2(strata + 0.09, bow*1.4)));
+  vec3 bedNormal = vec3(0.0, 1.0, 0.0) - Ng*Ng.y;
+  nRock = normalize(nRock + bedNormal*beddingEdge*vRelief*0.71);
+  nRock = normalize(mix(nRock, Ng, upland * 0.64));
   vec3 N = normalize(mix(nSand, nRock, rockAmt));
   float ndl = max(dot(N, uSunDir), 0.0);
-  float sh = lm.r * citadelShadow(vW, Ng) * craftShadow(vW);
-  float ao = lm.g * heightAO(vW, Ng);
-  vec3 col = alb * (SUN_COL * ndl * sh + ambient(N, ao, vec3(0.62, 0.50, 0.36)));
+  float sh = mix(relief.r, 1.0, vRelief) * citadelShadow(vW, Ng) * craftShadow(vW);
+  float ao = mix(lm.g, max(lm.g, 0.7), vRelief) * heightAO(vW, Ng);
+  ao *= (1.0 - vRelief*slope*(0.11 + 0.19*fracture)) * (1.0 - upland*gully*0.26);
+  float litFace = smoothstep(-0.19, 0.14, dot(Ng, uSunDir));
+  vec3 direct = uSunColor * ndl * sh * mix(1.0, litFace, sandstone*0.82);
+  vec3 fill = ambient(N, ao, vec3(0.67, 0.525, 0.34));
+  vec3 col = alb * (direct + fill * mix(1.0, 0.72, sandstone));
   // faint glitter of sand grains facing the sun
   vec3 V = normalize(cameraPosition - vW);
   float spec = pow(max(dot(reflect(-uSunDir, N), V), 0.0), 24.0) * (1.0 - rockAmt) * sh * 0.10;
-  col += SUN_COL * spec;
+  col += uSunColor * spec;
   outColor = vec4(applyFog(col, vW), 1.0);
 }`;
 
@@ -190,7 +306,7 @@ in vec3 vW; in vec3 vV; flat in vec2 vInfo; in vec3 vA; in vec3 vB; out vec4 out
 uniform sampler2D uConC, uConN, uConM, uSandC;
 uniform float uAScale;
 ${ATMO}${SHADOW}${TRI}
-float lineAA(float x, float w){ float fw = fwidth(x)*1.2; float d = min(x, 1.0 - x); return 1.0 - smoothstep(w, w + fw, d); }
+float lineAA(float x, float w){ float fw = max(fwidth(x)*1.2, 0.0005); float d = min(x, 1.0 - x); return 1.0 - smoothstep(w, w + fw, d); }
 void main(){
   // true face normal from the surface itself
   vec3 Ng = normalize(normalize(cross(dFdx(vV), dFdy(vV))) * mat3(viewMatrix));
@@ -200,16 +316,17 @@ void main(){
   float isRoof = smoothstep(0.75, 0.9, Ng.y);
   float isTown = step(2.5, type) * step(type, 3.5);
   float isFin = step(1.5, type) * step(type, 2.5);
-  float isPave = step(6.5, type);
-  vec3 base = triC(uConC, vW/7.3, w);
-  vec3 base2 = triC(uConC, vW/1.9, w);
+  float isPave = step(6.5, type)*step(type, 7.5);
+  vec3 face = vW / 7.3;
+  vec3 base = triC(uConC, face, w);
+  vec3 base2 = triC(uConC, face.zxy * vec3(0.91, 1.17, 1.05) + 0.43, w.zxy);
   vec3 macro = triC(uConM, vW/97.0, w);
   vec3 macro2 = triC(uConM, vW/431.0 + 0.3, w);
   float m1 = dot(macro, vec3(0.33)), m2 = dot(macro2, vec3(0.33));
   float nearK = 1.0 - smoothstep(60.0, 320.0, dist);
-  vec3 alb = mix(base, base*base2*2.6, nearK*0.6) * (0.52 + 1.0*m1) * (0.74 + 0.55*m2);
-  alb *= mix(vec3(1.10, 0.93, 0.74), vec3(1.12, 0.98, 0.80), isTown) * (0.84 + 0.30*rnd);
-  alb *= mix(1.0, 0.72, isFin);
+  vec3 alb = mix(base, base2, 0.38) * (0.69 + 0.88*m1) * (0.76 + 0.49*m2);
+  alb *= mix(vec3(1.18, 1.10, 0.94), vec3(1.03, 0.96, 0.84), isTown) * (0.88 + 0.23*rnd);
+  alb *= mix(1.0, 0.91, isFin);
   // baked light: sky (with its interreflections) and sunlight bounced off sand and stone
   vec3 A = vA * uAScale, B = vB * vB;
   float open = clamp(dot(A, vec3(0.3, 0.5, 0.2)), 0.0, 1.0);
@@ -218,24 +335,40 @@ void main(){
   float u = dot(vW, T), y = vW.y;
   float lodFar = 1.0 - smoothstep(700.0, 2200.0, dist);
   // megalithic coursing on walls, paving on roofs
-  float ch = isTown > 0.5 ? 1.6 : 3.6; float cw = isTown > 0.5 ? 3.1 : 8.0 + 9.0*hash11(floor(y/3.6) + 3.0);
-  vec2 st = mix(vec2(u/cw + hash11(floor(y/ch))*7.0, y/ch), vW.xz/mix(vec2(6.5), vec2(3.2, 3.2), isPave), isRoof);
+  float ch = mix(3.6, 1.6, isTown);
+  float course = y/ch;
+  float row = floor(course);
+  float cw = mix(8.0 + 9.0*hash11(row + 3.0), 2.6 + 1.9*hash11(row + 8.0), isTown);
+  // Authentic joints continue across a course; the block widths, stains and
+  // worn edges vary independently along that course and from one district to the next.
+  float wear = vnoise(vec2(u/13.0, y/17.0) + vec2(31.6, 0.0));
+  float along = u/cw + hash11(row)*7.0 + 0.46*vnoise(vec2(u/16.0, row*0.17));
+  vec2 pavers = vW.xz/mix(vec2(7.3, 5.7), vec2(3.8, 2.9), isPave);
+  pavers.x += 0.52*hash11(floor(pavers.y) + 2.4);
+  vec2 st = mix(vec2(along, course), pavers, isRoof);
   vec2 cid = floor(st), cf = fract(st);
-  float joint = max(lineAA(cf.x, 0.009), lineAA(cf.y, 0.018)) * lodFar;
+  float joint = max(lineAA(cf.x, 0.009)*(0.16 + isTown*0.56), lineAA(cf.y, 0.013)) * lodFar;
+  joint *= mix(0.32, 0.76, isRoof) * (1.0 - 0.78*isFin) * (0.32 + 0.68*wear);
   float stone = hash21(cid + rnd*31.0);
-  float jn = 1.0 - smoothstep(200.0, 800.0, dist);
-  alb *= 0.94 + 0.12*stone*lodFar;
-  alb *= 1.0 - 0.22*joint*jn;
+  float jn = 1.0 - smoothstep(290.0, 1100.0, dist);
+  alb *= 0.97 + 0.065*stone*lodFar;
+  alb *= 1.0 - 0.34*joint*jn;
+  // Chalky surface loss spreads in irregular patches across the large slabs.
+  float mineral = vnoise(vec2(u/21.0, y/14.0)) * 0.66 + m1*0.34;
+  float patina = smoothstep(0.43, 0.68, mineral + (base2.r - 0.5)*0.19);
+  alb = mix(alb, alb*0.42 + vec3(0.30, 0.285, 0.247), patina*(0.52 - isTown*0.23)*(1.0 - isFin*0.62));
   // grime: dark runs down the walls, heaviest where the sky is hidden
-  float sn = texture(uConM, vec2(u/19.0, y/310.0 + rnd)).r;
-  float sn2 = texture(uConM, vec2(u/3.7, y/120.0)).g;
-  float sn3 = texture(uConM, vec2(u/61.0, y/900.0 + 0.4)).b;
-  float streak = smoothstep(0.40, 0.72, sn*0.7 + sn2*0.4) * (0.35 + 0.65*smoothstep(0.75, 0.2, open)) * (1.0 - isRoof);
-  alb *= mix(vec3(1.0), vec3(0.60, 0.57, 0.56), streak*0.8);
+  float sn = sampleSurface(uConM, vec2(u/19.0, y/310.0 + rnd)).r;
+  float sn2 = sampleSurface(uConM, vec2(u/3.7, y/120.0)).g;
+  float sn3 = sampleSurface(uConM, vec2(u/61.0, y/900.0 + 0.4)).b;
+  float streak = smoothstep(0.40, 0.72, sn*0.7 + sn2*0.4) * (0.35 + 0.65*(1.0 - smoothstep(0.2, 0.75, open))) * (1.0 - isRoof);
+  alb *= mix(vec3(1.0), vec3(0.68, 0.65, 0.61), streak*0.72);
   alb *= mix(1.0, 0.80, smoothstep(0.45, 0.75, sn3) * (1.0 - isRoof));
   // wind-blown sand: drifts on roofs, banked against the foot of walls, settled in sheltered corners
-  vec3 sandC = texture(uSandC, vW.xz/6.0).rgb * vec3(1.22, 0.98, 0.76) * 0.95;
-  float drift = smoothstep(0.46, 0.70, m1*0.6 + texture(uConM, vW.xz/37.0).b*0.6 + 0.25*smoothstep(0.8, 0.35, open));
+  vec3 sandC = sampleSurface(uSandC, vW.xz/6.0).rgb * vec3(1.15, 1.06, 0.91) * 0.95;
+  vec2 wind = vec2(dot(vW.xz, vec2(0.91, 0.42)), dot(vW.xz, vec2(-0.42, 0.91)));
+  float sandBank = vnoise(wind/vec2(73.0, 22.0) + m1*0.6);
+  float drift = smoothstep(0.39, 0.72, sandBank*0.67 + m1*0.28 + 0.27*(1.0 - smoothstep(0.35, 0.8, open)));
   vec2 outw = normalize(Ng.xz + vec2(1e-4));
   float hg = min(hmAt(vW.xz + outw*5.0), hmAt(vW.xz + outw*10.0));
   float above = y - hg;
@@ -250,22 +383,32 @@ void main(){
       ring = max(ring, smoothstep(1.4, 0.7, abs(r - 62.0)) + smoothstep(1.0, 0.5, abs(r - 18.0)) + step(r, 62.0)*smoothstep(0.9, 0.4, min(abs(c.x), abs(c.y)))*step(18.0, r)); }
     alb = mix(alb*0.60, vec3(0.80, 0.74, 0.60), clamp(ring, 0.0, 1.0)*0.5*(0.4 + 0.6*sn2)*isRoof);
     // scorch and oil where craft set down
-    alb *= 1.0 - 0.35*smoothstep(0.5, 0.8, texture(uConM, vW.xz/53.0).r)*isRoof;
+    alb *= 1.0 - 0.35*smoothstep(0.5, 0.8, sampleSurface(uConM, vW.xz/53.0).r)*isRoof;
   }
   if (type > 4.5 && type < 5.5) { // heavy cloth, sun-bleached
-    float weave = texture(uConM, vec2(u/0.9, y/0.9)).r;
+    float weave = sampleSurface(uConM, vec2(u/0.9, y/0.9)).r;
     alb = vec3(0.30, 0.085, 0.055) * (0.6 + 0.8*weave) * (0.8 + 0.4*sn);
     alb = mix(alb, sandC*0.7, 0.25*sn2);
   }
   if (type > 5.5 && type < 6.5) alb = vec3(0.016, 0.014, 0.012);
-  vec3 N = triN(uConN, vW/7.3, Ng, w, 1.5*(1.0 - sandAmt*0.7));
-  N = normalize(mix(N, triN(uConN, vW/1.9, Ng, w, 1.0), nearK*0.5));
+  // Bronze screens and iron straps use the same relief and directional light.
+  if (type > 7.5) alb = vec3(0.15, 0.095, 0.055) * (0.54 + 0.79*m1);
+  float chiselled = vnoise(vec2(u*1.34, y*0.96) + vec2(base2.r*0.35, m1));
+  alb *= 1.0 - (0.13 + 0.10*joint)*jn*smoothstep(0.46, 0.82, chiselled);
+  vec3 N = triN(uConN, face, Ng, w, 1.26*(1.0 - sandAmt*0.7));
+  N = normalize(mix(N, triN(uConN, vW/1.9, Ng, w, 0.84), nearK*0.48*(1.0-sandAmt)));
   float ndl = max(dot(N, uSunDir), 0.0) * smoothstep(-0.02, 0.06, dot(Ng, uSunDir));
   float sh = citadelShadow(vW, Ng) * craftShadow(vW);
-  vec3 amb = A * vec3(0.66, 0.70, 0.76) * 0.78 + B * SUN_COL * 1.15;
+  vec3 fill = mix(vec3(0.48, 0.448, 0.383), vec3(0.62, 0.71, 0.82), max(uDaylight, 0.0));
+  fill = mix(fill, vec3(0.19, 0.22, 0.29), max(-uDaylight, 0.0));
+  vec3 amb = A * fill * 0.50 + B * uSunColor * 0.47;
   // a little directionality for the sky term so relief reads in shade
   amb *= 0.82 + 0.18*dot(N, normalize(Ng + vec3(0.0, 0.6, 0.0)));
-  vec3 col = alb * (SUN_COL * ndl * sh + amb);
+  float wornEdge = smoothstep(0.48, 0.80, base2.r)*0.10 + 0.05;
+  vec3 eye = normalize(cameraPosition - vW);
+  float sheen = pow(max(dot(normalize(uSunDir + eye), N), 0.0), 28.0)
+    * wornEdge * sh * smoothstep(0.0, 0.17, dot(Ng,uSunDir)) * (1.0 - sandAmt*0.8);
+  vec3 col = alb * (uSunColor * ndl * sh + amb) + uSunColor * sheen * mix(0.14, 0.42, step(7.5,type));
   outColor = vec4(applyFog(col, vW), 1.0);
 }`;
 
@@ -277,30 +420,30 @@ uniform float uDisc;
 float fbmS(vec2 p){ float a = 0.5, s = 0.0; for (int i = 0; i < 5; i++){ s += a*vnoise(p); p = p*2.07 + 13.1; a *= 0.5; } return s; }
 void main(){
   vec3 d = normalize(vDir);
-  vec3 c = d.y >= 0.0 ? skyBase(d) : fogColor(d);
+  vec3 c = skyBase(d);
   if (d.y > 0.0) {
     // thin high cirrus, drawn out by the jet stream
     vec2 p = d.xz/(d.y + 0.12);
     float cl = fbmS(vec2(p.x*0.55 + p.y*0.2, p.y*2.6) + uTime*0.002);
-    cl = smoothstep(0.52, 0.86, cl) * smoothstep(0.02, 0.22, d.y) * 0.5;
+    cl = smoothstep(0.52, 0.86, cl) * smoothstep(0.02, 0.22, d.y) * 0.20;
     float mu = max(dot(d, uSunDir), 0.0);
-    c = mix(c, vec3(1.0, 0.92, 0.82)*(0.9 + 1.6*pow(mu, 6.0)), cl);
+    c = mix(c, vec3(0.32, 0.293, 0.243)*(0.9 + 1.6*pow(mu, 18.0)), cl*(1.0 + min(uDaylight, 0.0)*0.85));
     // sun disc with limb darkening
     float ang = acos(clamp(dot(d, uSunDir), -1.0, 1.0));
     float disc = smoothstep(0.0125, 0.0095, ang);
-    c += uDisc * SUN_COL * 60.0 * disc * (0.6 + 0.4*sqrt(max(1.0 - ang*ang/0.000156, 0.0)));
+    c += uDisc * uSunColor * 60.0 * disc * (0.6 + 0.4*sqrt(max(1.0 - ang*ang/0.000156, 0.0)));
   }
   outColor = vec4(c, 1.0);
 }`;
 
-function loadTex(loader, name, srgb, aniso) {
-  return new Promise((res) => {
-    loader.load(`tex/${name}.jpg`, (t) => {
+function loadTex(loader, name, srgb, aniso, extension) {
+  return new Promise((resolve, reject) => {
+    loader.load(`tex/${name}.${extension}`, (t) => {
       t.wrapS = t.wrapT = THREE.RepeatWrapping;
       t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
       t.anisotropy = aniso;
-      res(t);
-    });
+      resolve(t);
+    }, undefined, reject);
   });
 }
 
@@ -308,13 +451,16 @@ export async function buildWorld(renderer, quality, progress) {
   const scene = new THREE.Scene();
   const loader = new THREE.TextureLoader();
   const an = Math.min(renderer.capabilities.getMaxAnisotropy(), quality.aniso);
-  const names = [['Ground054_c', 1], ['Ground054_n', 0], ['Ground080_n', 0], ['Rock051_c', 1], ['Rock051_n', 0], ['Rock030_c', 1], ['Concrete012_c', 1], ['Concrete012_n', 0], ['Concrete036_c', 1]];
+  const names = [['Ground054_c', 1], ['Ground054_n', 0], ['Ground080_n', 0], ['Rock051_c', 1], ['Rock051_n', 0], ['Rock030_c', 1], ['Concrete012_c', 1], ['Concrete012_n', 0], ['Concrete036_c', 1], ['canyon_sandstone_c', 1, 'webp'], ['canyon_sandstone_n', 0, 'webp']];
   const T = {};
   let done = 0;
-  await Promise.all(names.map(async ([n, s]) => { T[n] = await loadTex(loader, n, !!s, an); progress('materials', ++done / names.length); }));
+  await Promise.all(names.map(async ([n, s, extension = 'jpg']) => { T[n] = await loadTex(loader, n, !!s, an, extension); progress('materials', ++done / names.length); }));
 
   await progress('terrain', 0);
-  const land = await loadTerrain();
+  const initialSun = TIME_OF_DAY.sunset;
+  const sunDirection = new THREE.Vector3().fromArray(initialSun.direction).normalize();
+  const sunColor = new THREE.Vector3().fromArray(initialSun.color);
+  const land = await loadTerrain(sunDirection);
   const tgeo = land.geometry(quality.terrainN);
   await progress('citadel', 0);
   const cit = await loadCitadel(renderer, land);
@@ -329,8 +475,12 @@ export async function buildWorld(renderer, quality, progress) {
     return rt;
   };
   const shFar = mkShadowRT(quality.shadowRes), shNear = mkShadowRT(quality.shadowRes);
+  const atmosphere = {
+    uSunDir: { value: sunDirection }, uSunColor: { value: sunColor },
+    uDaylight: { value: initialSun.daylight }, uDust: { value: 1 }, uTime: { value: 0 },
+  };
   const shared = {
-    uSunDir: { value: SUN_DIR }, uTime: { value: 0 },
+    ...atmosphere,
     uShFar: { value: shFar.depthTexture }, uShFarM: { value: new THREE.Matrix4() },
     uShNear: { value: shNear.depthTexture }, uShNearM: { value: new THREE.Matrix4() },
     uShRes: { value: new THREE.Vector2(quality.shadowRes, quality.shadowRes) },
@@ -340,13 +490,14 @@ export async function buildWorld(renderer, quality, progress) {
 
   const terrainMat = new THREE.ShaderMaterial({
     glslVersion: THREE.GLSL3, vertexShader: VERT, fragmentShader: TERRAIN_FRAG,
-    uniforms: { ...shared, uLM: { value: land.lTex }, uTN: { value: land.nTex }, uTerrainHalf: { value: land.half },
+    uniforms: { ...shared, uLM: { value: land.lTex }, uRelief: { value: land.reliefTex }, uTN: { value: land.nTex }, uTerrainHalf: { value: land.half },
       uSandC: { value: T.Ground054_c }, uSandN: { value: T.Ground054_n }, uRippleN: { value: T.Ground080_n },
-      uRockC: { value: T.Rock051_c }, uRockN: { value: T.Rock051_n }, uRock2C: { value: T.Rock030_c } },
+      uRockC: { value: T.Rock051_c }, uRockN: { value: T.Rock051_n }, uRock2C: { value: T.Rock030_c },
+      uCliffC: { value: T.canyon_sandstone_c }, uCliffN: { value: T.canyon_sandstone_n } },
   });
-  const terrain = new THREE.Mesh(tgeo, terrainMat);
+  const terrain = new THREE.Mesh(tgeo.basin, terrainMat);
   terrain.frustumCulled = false;
-  scene.add(terrain);
+  scene.add(terrain, new THREE.Mesh(tgeo.patch, terrainMat));
   // far skirt so the dune sea runs to the haze
   const skirt = new THREE.Mesh(new THREE.RingGeometry(land.half * 0.985 * Math.SQRT2, 90000, 4, 1, Math.PI / 4).rotateX(-Math.PI / 2), terrainMat);
   skirt.position.y = 2; skirt.frustumCulled = false; scene.add(skirt);
@@ -360,7 +511,7 @@ export async function buildWorld(renderer, quality, progress) {
   // sky
   const skyMat = new THREE.ShaderMaterial({
     glslVersion: THREE.GLSL3, depthWrite: false, depthTest: false, side: THREE.BackSide,
-    uniforms: { uSunDir: shared.uSunDir, uTime: shared.uTime, uDisc: { value: 1 } },
+    uniforms: { ...atmosphere, uDisc: { value: 1 } },
     vertexShader: `out vec3 vDir; void main(){ vDir = position; vec4 p = projectionMatrix * vec4(mat3(viewMatrix)*position, 1.0); gl_Position = p.xyww; }`,
     fragmentShader: SKY_FRAG,
   });
@@ -379,10 +530,10 @@ export async function buildWorld(renderer, quality, progress) {
 
   // distant traffic: heavy carriers on slow circuits, there to give the eye a yardstick
   const shipMat = new THREE.ShaderMaterial({
-    glslVersion: THREE.GLSL3, uniforms: { uSunDir: shared.uSunDir, uTime: shared.uTime },
+    glslVersion: THREE.GLSL3, uniforms: atmosphere,
     vertexShader: `out vec3 vW; out vec3 vN; void main(){ vec4 w = modelMatrix*instanceMatrix*vec4(position,1.0); vW = w.xyz; vN = normalize(mat3(modelMatrix*instanceMatrix)*normal); gl_Position = projectionMatrix*viewMatrix*w; }`,
     fragmentShader: `precision highp float; in vec3 vW; in vec3 vN; out vec4 o; ${ATMO}
-      void main(){ vec3 N = normalize(vN); vec3 c = vec3(0.075, 0.068, 0.06)*(SUN_COL*max(dot(N, uSunDir), 0.0) + vec3(0.45, 0.5, 0.58)*(0.6 + 0.4*N.y)); o = vec4(applyFog(c, vW), 1.0); }`,
+      void main(){ vec3 N = normalize(vN); vec3 c = vec3(0.075, 0.068, 0.06)*(uSunColor*max(dot(N, uSunDir), 0.0) + vec3(0.45, 0.5, 0.58)*(0.6 + 0.4*N.y)); o = vec4(applyFog(c, vW), 1.0); }`,
   });
   const shipGeo = new THREE.SphereGeometry(1, 10, 6); shipGeo.scale(11, 7, 46);
   const SHIPS = [[1900, 620, 0.011, 0.0], [2600, 880, -0.008, 2.1], [3400, 1150, 0.006, 4.0], [1500, 420, -0.014, 5.2], [4600, 1500, 0.005, 1.0]];
@@ -402,7 +553,8 @@ export async function buildWorld(renderer, quality, progress) {
   // shadow rendering
   const depthMat = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, colorWrite: false });
   const shScene = new THREE.Scene();
-  const shMesh = new THREE.Mesh(cit.geometry, depthMat); shMesh.frustumCulled = false; shScene.add(shMesh);
+  const shMesh = new THREE.Mesh(cit.geometry, depthMat); shMesh.frustumCulled = false;
+  shScene.add(shMesh, new THREE.Mesh(cit.details, depthMat), new THREE.Mesh(tgeo.patch, depthMat));
   const shCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 6000);
   const bias = new THREE.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
   const tmp = new THREE.Vector3(), right = new THREE.Vector3(), upv = new THREE.Vector3();
@@ -410,21 +562,24 @@ export async function buildWorld(renderer, quality, progress) {
     shCam.left = -half; shCam.right = half; shCam.top = half; shCam.bottom = -half; shCam.near = 10; shCam.far = 9000;
     shCam.updateProjectionMatrix();
     // snap the centre to the texel grid so the near map does not crawl
-    shCam.position.copy(SUN_DIR).multiplyScalar(4500).add(centre);
+    shCam.position.copy(sunDirection).multiplyScalar(4500).add(centre);
     shCam.up.set(0, 1, 0); shCam.lookAt(centre); shCam.updateMatrixWorld(true);
     right.setFromMatrixColumn(shCam.matrixWorld, 0); upv.setFromMatrixColumn(shCam.matrixWorld, 1);
     const texel = (half * 2) / rt.width;
     const dx = centre.dot(right), dy = centre.dot(upv);
     tmp.copy(centre).addScaledVector(right, Math.round(dx / texel) * texel - dx).addScaledVector(upv, Math.round(dy / texel) * texel - dy);
-    shCam.position.copy(SUN_DIR).multiplyScalar(4500).add(tmp); shCam.lookAt(tmp); shCam.updateMatrixWorld(true);
+    shCam.position.copy(sunDirection).multiplyScalar(4500).add(tmp); shCam.lookAt(tmp); shCam.updateMatrixWorld(true);
     const prev = renderer.getRenderTarget();
     renderer.setRenderTarget(rt); renderer.clear(); renderer.render(shScene, shCam); renderer.setRenderTarget(prev);
     mat.multiplyMatrices(bias, shCam.projectionMatrix).multiply(shCam.matrixWorldInverse);
   }
-  renderShadow(shFar, new THREE.Vector3(500, 120, 0), 3400, shared.uShFarM.value);
+  const shadowCentre = new THREE.Vector3(0, 150, 540);
+  const updateFarShadow = () => renderShadow(shFar, shadowCentre, 4300, shared.uShFarM.value);
+  updateFarShadow();
   const nearC = new THREE.Vector3(1e9, 0, 0);
   const NEAR_HALF = quality.nearShadowHalf;
   function updateNearShadow(focus) {
+    if (sunDirection.y <= 0) return;
     if (focus.distanceTo(nearC) < NEAR_HALF * 0.22) return;
     nearC.copy(focus);
     renderShadow(shNear, nearC, NEAR_HALF, shared.uShNearM.value);
@@ -437,10 +592,11 @@ export async function buildWorld(renderer, quality, progress) {
   };
   // fraction of direct sun reaching a point (terrain bake + citadel march), for lighting the aircraft
   const sunAt = (p) => {
+    if (sunDirection.y <= 0) return 0;
     let s = 1;
     let t = 6;
     for (let i = 0; i < 26; i++) {
-      const x = p.x + SUN_DIR.x * t, z = p.z + SUN_DIR.z * t, y = p.y + SUN_DIR.y * t;
+      const x = p.x + sunDirection.x * t, z = p.z + sunDirection.z * t, y = p.y + sunDirection.y * t;
       const h = groundHeight(x, z);
       const pen = (y - h) / (t * 0.05);
       if (pen < s) s = pen;
@@ -450,7 +606,17 @@ export async function buildWorld(renderer, quality, progress) {
     return Math.max(0, Math.min(1, s));
   };
 
-  return { scene, shared, groundHeight, sunAt, updateNearShadow, updateTraffic, skyMat, sky, triCount: cit.triCount, solids: cit.solids, ATMO };
+  function setTimeOfDay(preset) {
+    sunDirection.fromArray(preset.direction).normalize();
+    sunColor.fromArray(preset.color);
+    shared.uDaylight.value = preset.daylight;
+    land.setSun(sunDirection);
+    nearC.set(1e9, 0, 0);
+    if (sunDirection.y > 0) updateFarShadow();
+  }
+
+  return { scene, shared, sunDirection, sunColor, setTimeOfDay, groundHeight, sunAt, updateNearShadow, updateTraffic, skyMat, sky, triCount: cit.triCount, solids: cit.solids, ATMO };
 }
 
 export { ATMO };
+
