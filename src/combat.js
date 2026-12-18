@@ -8,7 +8,9 @@ const MG = { rate: 15, speed: 880, dmg: 9, life: 2.1, spread: 0.0035 };
 const CANNON = { rate: 2.4, speed: 540, dmg: 55, splash: 17, splashDmg: 45, life: 3.2, fuse: 8 };
 const ENEMY_ROUND = { speed: 640, life: 1.6 };
 // guns under the nose, in aircraft coordinates
-const GUNS = [new THREE.Vector3(0.52, -1.62, -5.3), new THREE.Vector3(-0.52, -1.62, -5.3)];
+const TRUNNION = new THREE.Vector3(0,-1.34,-5.21);
+const BARRELS = [new THREE.Vector3(0.165,0,1.16),new THREE.Vector3(-0.165,0,1.16)];
+const LOCAL_AXIS = new THREE.Vector3(0,0,1);
 const CANNON_POS = new THREE.Vector3(0, -1.85, -4.6);
 const HIT_CENTRE = new THREE.Vector3(0, -0.6, -2.4);
 const PLAYER_R = 3.6, RAIDER_R = 4.3;
@@ -36,6 +38,22 @@ export class Combat {
     this.firingMG = false; this.firingCannon = false; this.gunHeat = 0; this.whizT = 0; this.alarmT = 0; this.bannerT = 0;
     this.target = null; this.started = false; this.smokeAcc = 0; this.fireAcc = 0;
     this._v = new THREE.Vector3(); this._v2 = new THREE.Vector3(); this._f = new THREE.Vector3(); this._e = new THREE.Vector3(); this._lights = [];
+    this.pointer = null;
+    this.aimPoint = new THREE.Vector3();
+    this.sight = new THREE.Raycaster();
+    this._inverse = new THREE.Quaternion();
+    this.mount = new THREE.Group();
+    this.mount.position.copy(TRUNNION);
+    this.craft.root.add(this.mount);
+    const iron = new THREE.MeshStandardMaterial({color:0x393632,metalness:0.72,roughness:0.62});
+    this.mount.add(new THREE.Mesh(new THREE.SphereGeometry(0.32,16,10),iron));
+    for (const end of BARRELS) {
+      for (const [radius,len,z] of [[0.105,0.54,0.39],[0.056,0.52,0.88],[0.081,0.13,1.095]]) {
+        const tube = new THREE.Mesh(new THREE.CylinderGeometry(radius,radius,len,10),iron);
+        tube.rotation.x = Math.PI/2; tube.position.set(end.x,0,z);
+        this.mount.add(tube);
+      }
+    }
     this.buildCockpitKit();
     this.$ = (id) => document.getElementById(id);
   }
@@ -114,11 +132,12 @@ export class Combat {
     }
 
     // weapons
-    this.target = this.pickTarget(eye, fwd);
+    this.trackSight(cam,eye,fwd);
     this.mgT = Math.max(-0.001, this.mgT - dt); this.canT = Math.max(-0.001, this.canT - dt);
     const canFire = !this.downed && !this.dead && !fl.crashed;
     let fired = false;
-    if (canFire && fireMG) while (this.mgT <= 0) { this.mgT += 1 / MG.rate; this.fireGun(eye, fwd, this.gunIdx = (this.gunIdx ^ 1) || 0, view); fired = true; }
+    this.didFireMG = canFire && fireMG && this.mgT <= 0;
+    if (this.didFireMG) while (this.mgT <= 0) { this.mgT += 1 / MG.rate; this.fireGun(eye, fwd, this.gunIdx = (this.gunIdx ^ 1) || 0, view); fired = true; }
     if (canFire && fireCannon && this.canT <= 0) { this.canT = 1 / CANNON.rate; this.fireCannon(eye, fwd, view); fired = true; }
     this.gunLight.intensity = Math.max(0, this.gunLight.intensity - dt * 120);
     if (fired) this.shake = Math.max(this.shake, 0.08);
@@ -276,13 +295,47 @@ export class Combat {
     this.sound.click();
   }
 
-  pickTarget(eye, fwd) {
+  trackSight(cam,eye,fwd) {
+    if (this.pointer) {
+      this.sight.setFromCamera(this.pointer,cam);
+      const ray = this.sight.ray;
+      const origin = ray.origin, dir = ray.direction;
+      // Converge both barrels on the first terrain crossing instead of a
+      // fixed plane. Refine the crossing so close strafing hits follow the sight.
+      let near = 0, far = MG.speed*MG.life;
+      const p = this.aimPoint;
+      for (let t=3; t<far; t+=Math.min(10,2+t*0.013)) {
+        ray.at(t,p);
+        if (p.y<=this.world.groundHeight(p.x,p.z) || this.world.course.blocked(p,p,0.1)) {
+          far=t;
+          for(let j=0;j<6;j++){
+            const mid = (near+far)*0.5;
+            ray.at(mid,p);
+            if(p.y<=this.world.groundHeight(p.x,p.z) || this.world.course.blocked(p,p,0.1)) far=mid;
+            else near=mid;
+          }
+          break;
+        }
+        near=t;
+      }
+      this.target = this.pickTarget(origin,dir,far);
+      ray.at(far,p);
+    } else {
+      this.target = this.pickTarget(eye,fwd);
+      this.aimPoint.copy(eye).addScaledVector(fwd,450);
+    }
+    const fl=this.flight;
+    const local = this._v2.copy(this.target ? this.target.pos : this.aimPoint).sub(fl.pos)
+      .applyQuaternion(this._inverse.copy(fl.quat).invert()).sub(TRUNNION).normalize();
+    this.mount.quaternion.setFromUnitVectors(LOCAL_AXIS,local);
+  }
+  pickTarget(eye, fwd, range=1400) {
     // the raider nearest the gunsight, within a narrow cone, for lead and gentle aim assist
-    let best = null, bestA = this.coarse ? 0.1 : 0.065;
+    let best = null, bestA = this.pointer ? (this.coarse ? 0.055 : 0.016) : (this.coarse ? 0.1 : 0.065);
     for (const e of this.raiders.list) {
       if (e.state !== 'fly') continue;
       const d = this._v.subVectors(e.pos, eye); const dist = d.length();
-      if (dist > 1400 || this.world.course.blocked(eye,e.pos)) continue;
+      if (dist > Math.min(1400,range+RAIDER_R) || this.world.course.blocked(eye,e.pos)) continue;
       const a = Math.acos(clamp(d.dot(fwd) / dist, -1, 1));
       if (a < bestA) { bestA = a; best = e; }
     }
@@ -298,13 +351,13 @@ export class Combat {
 
   fireGun(eye, fwd, idx, view) {
     const fl = this.flight;
-    const g = GUNS[idx].clone().applyQuaternion(fl.quat).add(fl.pos);
+    const g = BARRELS[idx].clone().applyQuaternion(this.mount.quaternion).add(TRUNNION).applyQuaternion(fl.quat).add(fl.pos);
     let aim;
     if (this.target) aim = this.leadPoint(this.target, g, MG.speed, new THREE.Vector3());
-    else aim = eye.clone().addScaledVector(fwd, 450);
+    else aim = this.aimPoint.clone();
     const d = aim.sub(g).normalize();
     d.x += (R() - 0.5) * MG.spread * 2; d.y += (R() - 0.5) * MG.spread * 2; d.z += (R() - 0.5) * MG.spread * 2; d.normalize();
-    this.bullets.push({ p: g.clone(), v: d.clone().multiplyScalar(MG.speed).add(fl.vel), t: 0, life: MG.life, kind: 'mg' });
+    this.bullets.push({ p: g.clone(), v: d.clone().multiplyScalar(MG.speed).addScaledVector(fl.vel,this.pointer && !this.target ? 0 : 1), t: 0, life: MG.life, kind: 'mg' });
     this.fx.muzzle(g, d, fl.vel, false);
     this.gunLight.intensity = view === 'cockpit' ? 5 : 3;
     this.sound.gun && this.sound.gun(view === 'cockpit');
@@ -314,9 +367,9 @@ export class Combat {
     const g = CANNON_POS.clone().applyQuaternion(fl.quat).add(fl.pos);
     let aim;
     if (this.target) aim = this.leadPoint(this.target, g, CANNON.speed, new THREE.Vector3());
-    else aim = eye.clone().addScaledVector(fwd, 600);
+    else aim = this.pointer ? this.aimPoint.clone() : eye.clone().addScaledVector(fwd, 600);
     const d = aim.sub(g).normalize();
-    this.bullets.push({ p: g.clone(), v: d.clone().multiplyScalar(CANNON.speed).add(fl.vel), t: 0, life: CANNON.life, kind: 'cannon' });
+    this.bullets.push({ p: g.clone(), v: d.clone().multiplyScalar(CANNON.speed).addScaledVector(fl.vel,this.pointer && !this.target ? 0 : 1), t: 0, life: CANNON.life, kind: 'cannon' });
     this.fx.muzzle(g, d, fl.vel, true);
     this.gunLight.intensity = 9;
     this.shake = Math.max(this.shake, 0.22);
@@ -449,7 +502,8 @@ export class Combat {
       // gunsight at the guns' convergence, wherever the pilot is looking
       const eye = this._e.copy(EYE_LOCAL).applyQuaternion(fl.quat).add(fl.pos);
       const fwd = this._f.set(0, 0, -1).applyQuaternion(fl.quat);
-      proj(eye.clone().addScaledVector(fwd, 450), v);
+      if (this.pointer) v.set(this.pointer.x,this.pointer.y,0);
+      else proj(eye.clone().addScaledVector(fwd, 450), v);
       if (v.z < 1 && Math.abs(v.x) < 1.1 && Math.abs(v.y) < 1.1) {
         const x = sx(v), y = sy(v);
         g.strokeStyle = 'rgba(255,236,200,0.85)'; g.lineWidth = 1.5;

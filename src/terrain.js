@@ -113,13 +113,35 @@ export async function loadTerrain(sunDir) {
   const tex = (name) => new Promise((res) => new THREE.TextureLoader().load(`data/${name}.webp`, (t) => { t.flipY = false; t.colorSpace = THREE.NoColorSpace; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = 4; res(t); }));
   const [nTex, lTex] = await Promise.all([tex('terrain_n'), tex('terrain_l')]);
   const coord = (t) => Math.sign(t) * (0.5 * Math.abs(t) + 0.5 * Math.abs(t) ** 3) * half;
-  const height = (x, z) => baseHeight(x, z) + rockRelief(x, z);
+  // Remap two different surveyed Wadi Rum massifs into the approach.
+  // Preserve their drainage and shoulders. Feather only the outer foothills.
+  function ridge(x,z) {
+    if (z > -1240 || z < -3930 || x < -3310 || x > 3650) return 0;
+    const west = x < 0;
+    const u = (x - (west ? -1960 : 2180))/(west ? 1350 : 1470);
+    const v = (z - (west ? -2700 : -2380))/(west ? 1230 : 1140);
+    if (Math.abs(u)>=1 || Math.abs(v)>=1) return 0;
+    const i = (west ? 549 : 313) + (west ? 61*u+12*v : -68*u+9*v);
+    const j = (west ? 430 : 364) + (west ? 55*v-11*u : 59*v+8*u);
+    const px = ((i+0.5)/D-0.5)*2*half, pz = ((j+0.5)/D-0.5)*2*half;
+    const h = interpolate(dem,D,px,pz);
+    const rim = Math.max(Math.abs(u),Math.abs(v));
+    const fade = 1-THREE.MathUtils.smoothstep(rim,0.61,1);
+    const edge = h-0.25*(interpolate(dem,D,px+91,pz)+interpolate(dem,D,px-91,pz)
+      +interpolate(dem,D,px,pz+91)+interpolate(dem,D,px,pz-91));
+    const lift = Math.max(0,h-(west ? 956 : 1010)+Math.min(26,Math.max(-26,edge*0.44)));
+    return lift*fade*(west ? 1.08 : 1.21);
+  }
+  const height = (x,z) => {
+    const h = baseHeight(x,z)+rockRelief(x,z), mass = ridge(x,z);
+    return mass > 0 ? Math.max(h,mass) : h;
+  };
 
-  function mesh(xs, zs, sample, hole) {
+  function mesh(xs, zs, sample, holes = []) {
     const nx = xs.length, nz = zs.length;
     const pos = new Float32Array(nx * nz * 3);
     const relief = new Float32Array(nx * nz);
-    const omitted = hole ? (hole.right - hole.left) * (hole.far - hole.near) : 0;
+    const omitted = holes.reduce((sum,h)=>sum+(h.right-h.left)*(h.far-h.near),0);
     const indices = new Uint32Array(((nx - 1) * (nz - 1) - omitted) * 6);
     let index = 0;
     for (let j = 0; j < nz; j++) {
@@ -128,7 +150,7 @@ export async function loadTerrain(sunDir) {
         pos[k * 3] = x; pos[k * 3 + 1] = y; pos[k * 3 + 2] = z;
         relief[k] = Math.min(1, Math.max(0, (y - baseHeight(x, z)) / 46));
         if (i === nx - 1 || j === nz - 1) continue;
-        if (hole && i >= hole.left && i < hole.right && j >= hole.near && j < hole.far) continue;
+        if (holes.length && holes.some(h=>i>=h.left && i<h.right && j>=h.near && j<h.far)) continue;
         indices[index++] = k; indices[index++] = k + nx; indices[index++] = k + 1;
         indices[index++] = k + 1; indices[index++] = k + nx; indices[index++] = k + nx + 1;
       }
@@ -137,7 +159,7 @@ export async function loadTerrain(sunDir) {
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     geo.setAttribute('aRelief', new THREE.BufferAttribute(relief, 1));
     geo.setIndex(new THREE.BufferAttribute(indices, 1));
-    if (!hole) geo.computeVertexNormals();
+    if (!holes.length) geo.computeVertexNormals();
     return geo;
   }
 
@@ -147,7 +169,7 @@ export async function loadTerrain(sunDir) {
     const right = axis.findIndex(v => v >= cliffBounds.east);
     const near = axis.findIndex(v => v >= cliffBounds.north) - 1;
     const far = axis.findIndex(v => v >= cliffBounds.south);
-    const step = n >= 500 ? 9 : 16;
+    let step = n >= 500 ? 9 : 16;
     const refine = (a, b) => {
       const values = [];
       for (let i = a; i < b; i++) {
@@ -157,21 +179,30 @@ export async function loadTerrain(sunDir) {
       values.push({ value: axis[b], i: b - 1, t: 1 });
       return values;
     };
-    const xx = refine(left, right), zz = refine(near, far);
-    const lerpHeight = (a, b, t) => a + (b - a) * t;
-    const patch = mesh(xx.map(v => v.value), zz.map(v => v.value), (x, z, i, j) => {
-      // Match the coarse mesh's straight boundary edges to the metre.
-      if (j === 0 || j === zz.length - 1) {
-        const a = xx[i];
-        return lerpHeight(baseHeight(axis[a.i], z), baseHeight(axis[a.i + 1], z), a.t);
-      }
-      if (i === 0 || i === xx.length - 1) {
-        const a = zz[j];
-        return lerpHeight(baseHeight(x, axis[a.i]), baseHeight(x, axis[a.i + 1]), a.t);
-      }
-      return height(x, z);
-    });
-    return { basin: mesh(axis, axis, baseHeight, { left, right, near, far }), patch };
+    function detail({left,right,near,far}) {
+      const xx = refine(left, right), zz = refine(near, far);
+      const lerpHeight = (a, b, t) => a + (b - a) * t;
+      const patch = mesh(xx.map(v => v.value), zz.map(v => v.value), (x, z, i, j) => {
+        // Match the coarse mesh's straight boundary edges to the metre.
+        if (j === 0 || j === zz.length - 1) {
+          const a = xx[i];
+          return lerpHeight(baseHeight(axis[a.i], z), baseHeight(axis[a.i + 1], z), a.t);
+        }
+        if (i === 0 || i === xx.length - 1) {
+          const a = zz[j];
+          return lerpHeight(baseHeight(x, axis[a.i]), baseHeight(x, axis[a.i + 1]), a.t);
+        }
+        return height(x, z);
+      });
+      return patch;
+    }
+    const south = {left,right,near,far};
+    const north = {left:axis.findIndex(x=>x>=-3310)-1,right:axis.findIndex(x=>x>=3650),
+      near:axis.findIndex(z=>z>=-3930)-1,far:axis.findIndex(z=>z>=-1240)};
+    const patch = detail(south);
+    step = n>=500 ? 15 : 25;
+    const ridgeMesh = detail(north);
+    return { basin:mesh(axis,axis,baseHeight,[south,north]),patch,ridgeMesh };
   }
   return { H, R, half, cell, height, geometry, nTex, lTex, reliefTex, setSun };
 }

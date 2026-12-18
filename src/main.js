@@ -83,6 +83,7 @@ function resetLook() {
   chaseYaw.v = flight.heading;
 }
 function setView(next) {
+  releasePointer();
   view = next;
   cameraSelect.value = next;
   $('pilot-field').hidden = next !== 'cockpit';
@@ -95,7 +96,7 @@ function toggleView() {
 }
 function toggleScene(open = $('scene-panel').hidden) {
   if (open && document.pointerLockElement) document.exitPointerLock();
-  dragging = false;
+  releasePointer();
   for (const code in keys) keys[code] = false;
   touch.l = touch.r = null;
   touch.lx = touch.ly = touch.up = touch.down = touch.boost = 0;
@@ -109,16 +110,45 @@ function toggleScene(open = $('scene-panel').hidden) {
   if (!open && $('scene-panel').contains(document.activeElement)) $('scene-toggle').focus();
 }
 let dragging = false;
-canvas.addEventListener('contextmenu', (e) => e.preventDefault());
-canvas.addEventListener('mousedown', (e) => { if (!started) return; if (e.button === 0) fire.mouseMg = true; if (e.button === 2) fire.mouseCannon = true; dragging = true; try { const p = canvas.requestPointerLock && canvas.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch (e) { /* refused */ } });
-addEventListener('mouseup', (e) => { dragging = false; if (e.button === 0) fire.mouseMg = false; if (e.button === 2) fire.mouseCannon = false; });
-addEventListener('mousemove', (e) => {
-  if (!started) return;
-  if (document.pointerLockElement === canvas || dragging) {
-    look.tyaw -= e.movementX * 0.0024; look.tpitch -= e.movementY * 0.0024;
-    const lim = view === 'cockpit' ? 2.5 : 1e9;
-    look.tyaw = Math.max(-lim, Math.min(lim, look.tyaw)); look.tpitch = Math.max(-1.25, Math.min(1.3, look.tpitch));
+const pointer = new THREE.Vector2();
+let aiming = false, tap = null;
+function aimAt(e) {
+  const rect = canvas.getBoundingClientRect();
+  pointer.set(2*(e.clientX-rect.left)/rect.width-1,1-2*(e.clientY-rect.top)/rect.height);
+  aiming = true;
+}
+function releasePointer() {
+  dragging = aiming = false; tap = null;
+  fire.mouseMg = fire.mouseCannon = false;
+}
+addEventListener('blur',releasePointer);
+canvas.addEventListener('contextmenu', e=>e.preventDefault());
+canvas.addEventListener('pointerdown', e=>{
+  if (!started || paused || e.pointerType==='touch') return;
+  e.preventDefault();
+  canvas.setPointerCapture(e.pointerId);
+  if (e.button===1 || (e.button===0 && e.altKey)) {
+    dragging = true; aiming = false; return;
   }
+  aimAt(e);
+  if (e.button===0) { fire.mouseMg = true; tap = pointer.clone(); }
+  if (e.button===2) fire.mouseCannon = true;
+});
+canvas.addEventListener('pointermove',e=>{
+  if (!started || paused || e.pointerType==='touch') return;
+  if (!dragging) { aimAt(e); return; }
+  look.tyaw -= e.movementX*0.0024; look.tpitch -= e.movementY*0.0024;
+  const lim = view==='cockpit' ? 2.5 : 1e9;
+  look.tyaw = Math.max(-lim,Math.min(lim,look.tyaw));
+  look.tpitch = Math.max(-1.25,Math.min(1.3,look.tpitch));
+});
+canvas.addEventListener('pointerup',e=>{
+  if (e.pointerType==='touch') return;
+  fire.mouseMg = fire.mouseCannon = dragging = false;
+});
+canvas.addEventListener('pointercancel',releasePointer);
+canvas.addEventListener('pointerleave',e=>{
+  if (e.pointerType!=='touch' && !canvas.hasPointerCapture(e.pointerId)) releasePointer();
 });
 canvas.addEventListener('wheel', (e) => { chaseDist = Math.max(12, Math.min(90, chaseDist * (1 + Math.sign(e.deltaY) * 0.1))); }, { passive: true });
 // touch: left stick pitch/roll, right half drags the view, buttons for lift
@@ -129,9 +159,16 @@ function bindTouch() {
   pad.addEventListener('touchmove', (e) => { e.preventDefault(); for (const t of e.changedTouches) if (t.identifier === touch.l) setStick(t); }, { passive: false });
   const endL = (e) => { for (const t of e.changedTouches) if (t.identifier === touch.l) { touch.l = null; touch.lx = touch.ly = 0; knob.style.transform = ''; } };
   pad.addEventListener('touchend', endL); pad.addEventListener('touchcancel', endL);
-  let last = null;
-  canvas.addEventListener('touchstart', (e) => { const t = e.changedTouches[0]; touch.r = t.identifier; last = [t.clientX, t.clientY]; }, { passive: true });
-  canvas.addEventListener('touchmove', (e) => { for (const t of e.changedTouches) if (t.identifier === touch.r && last) { look.tyaw -= (t.clientX - last[0]) * 0.005; look.tpitch -= (t.clientY - last[1]) * 0.005; look.tpitch = Math.max(-1.25, Math.min(1.3, look.tpitch)); if (view === 'cockpit') look.tyaw = Math.max(-2.5, Math.min(2.5, look.tyaw)); last = [t.clientX, t.clientY]; } }, { passive: true });
+  let last = null, touchAim = false;
+  canvas.addEventListener('touchstart', (e) => { const t = e.changedTouches[0]; touch.r = t.identifier; touchAim = fire.btnMg; if (touchAim) aimAt(t); else aiming=false; last = [t.clientX, t.clientY]; }, { passive: true });
+  canvas.addEventListener('touchmove', (e) => { for (const t of e.changedTouches) if (t.identifier === touch.r && last) { if (touchAim || fire.btnMg) { touchAim=true; aimAt(t); continue; } look.tyaw -= (t.clientX - last[0]) * 0.005; look.tpitch -= (t.clientY - last[1]) * 0.005; look.tpitch = Math.max(-1.25, Math.min(1.3, look.tpitch)); if (view === 'cockpit') look.tyaw = Math.max(-2.5, Math.min(2.5, look.tyaw)); last = [t.clientX, t.clientY]; } }, { passive: true });
+  const endLook = e => {
+    for (const t of e.changedTouches) if (t.identifier === touch.r) {
+      touch.r=null; last=null; touchAim=false; aiming=false;
+    }
+  };
+  canvas.addEventListener('touchend',endLook);
+  canvas.addEventListener('touchcancel',endLook);
   const hold = (id, key) => { const b = $(id); b.addEventListener('touchstart', (e) => { e.preventDefault(); touch[key] = 1; }, { passive: false }); const off = () => { touch[key] = 0; }; b.addEventListener('touchend', off); b.addEventListener('touchcancel', off); };
   hold('bUp', 'up'); hold('bDown', 'down'); hold('bBoost', 'boost');
 }
@@ -349,7 +386,10 @@ function simulate(dt) {
   if (combat.runGate >= 0 && !flight.crashed) combat.checkGate(beforeZ);
   if (!prevCrash && flight.crashed) sound.bump(1.6);
   if (!combat.dead) combat.fx.downwash(dt, flight);
-  combat.update(dt, fire.mg, fire.cannon, camW, view);
+  // Use the last displayed camera so a click matches the image under the cursor.
+  combat.pointer = tap || (aiming ? pointer : null);
+  combat.update(dt, fire.mg || !!tap, fire.cannon, camW, view);
+  if (combat.didFireMG || fire.mouseMg || combat.dead || combat.downed) tap = null;
   // shot down: cut to a slow orbit over the wreck
   if (combat.dead && !deathView) { deathView = true; setView('high'); }
   if (!combat.dead) deathView = false;

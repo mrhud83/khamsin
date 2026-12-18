@@ -83,6 +83,57 @@ export function buildCityDetails() {
     }
   }
 
+  // Tapered piers follow the original keep's batter. They divide the
+  // continuous south fin wall into deep bays with a shadowed foot and cap.
+  function pier(x, z, bottom, top, width, depth, setback) {
+    const geom = new THREE.BoxGeometry(width,top-bottom,depth);
+    const p = geom.attributes.position;
+    for (let j=0;j<p.count;j++) {
+      if (p.getY(j)>0) {
+        p.setX(j,p.getX(j)*0.69);
+        p.setZ(j,p.getZ(j)-setback);
+      }
+    }
+    add(geom,x,(top+bottom)/2,z,0);
+    block(x,bottom+2,z+0.5,width+4,4.4,depth+3,0,0.20);
+    block(x,top-1.7,z-setback,width*0.80,1.25,depth+1.1,8);
+    block(x,top,z-setback,width*0.88,2.3,depth+1.9,0,0.16);
+  }
+  for (const side of [-1,1]) {
+    for (const [offset,width,projection] of [[66,27,34],[144,13,20],[219,15,21],
+      [310,39,42],[404,17,22],[481,14,19],[570,32,34],[655,17,25]]) {
+      pier(side*offset,332,18,128.5,width,projection,54.6);
+    }
+    // Smaller supports and bronze ventilation slots under the next terrace.
+    for (const [offset,w] of [[74,18],[181,14],[291,28],[420,17]]) {
+      pier(-40+side*offset,166,128.5,201.3,w,19,44.2);
+    }
+    for (const offset of [94,267,460,556]) {
+      pier(side*offset,655,18,60.5,offset===94?23:12,15,25);
+    }
+    // Service balconies recessed between the two inner pairs of piers.
+    for (const y of [48,85]) {
+      const z = 330-(y-18)*0.42/0.85;
+      block(side*106,y,z+3,69,2.4,13,0,0.15);
+      block(side*106,y+2,z+9,69,1.9,1.25,8);
+      for (let j=0;j<8;j++) {
+        block(side*(81+7*j),y-3,z+2,1.7,5,9,8);
+      }
+    }
+  }
+  // Central gate: deep returns, offset bronze leaves, clerestory and a
+  // stepped stone hood. Its solid back is the existing south wall.
+  block(0,56,334,96,76,11,6);
+  for (const sign of [-1,1]) {
+    block(sign*21,49,340,40,62,2.1,8);
+    block(sign*47,57,338,10,78,25,0,0.31);
+    for(let j=0;j<4;j++) block(sign*(6+10*j),49,341.4,0.9,61,1.1,8);
+    for(let j=0;j<3;j++) block(sign*21,27+j*22,341.9,40,1.5,1.2,8);
+  }
+  block(0,95,313,113,8,82,0,0.44);
+  block(0,101,311,108,4.3,75,0,0.24);
+  block(0,104,309,102,1.8,70,8);
+
   const merged = mergeGeometries(pieces);
   for (const geometry of pieces) geometry.dispose();
   return merged;

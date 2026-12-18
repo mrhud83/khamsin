@@ -357,6 +357,11 @@ void main(){
     float exfoliation = smoothstep(0.18, 0.78, flake);
     float mineralTint = 0.57 + outcrop*0.28 + bed*0.24 + exfoliation*0.18 - fissure*fracture*slope*0.23;
     vec3 exposed = bedAlbedo * mineralTint * vec3(0.98, 0.88, 0.74);
+    // Dark desert varnish on exposed ribs, pale sandstone in fresh cuts.
+    float flank = smoothstep(0.08,0.55,slope);
+    float mineral = smoothstep(0.22,0.8,0.50*layers+0.30*striation+0.2*fracture);
+    exposed *= mix(vec3(0.87,0.86,0.85),vec3(0.50,0.42,0.39),flank*mineral);
+    exposed *= 1.0-0.28*fissure*flank;
     rock = mix(rock, exposed, sandstone*0.88);
   }
   // sand: scanned, at three scales
@@ -548,6 +553,12 @@ void main(){
   vec3 fractureNormal = triN(uStoneN, vW/24.0 + 0.79, shaped, w, 0.96);
   N = normalize(mix(N, fractureNormal, quarryStone*(1.0-sandAmt)*0.40));
   N = normalize(mix(N, triN(uConN, vW/1.9, Ng, w, 0.84), nearK*0.48*(1.0-sandAmt)));
+  // Broader mineral strata persist when individual pores become subpixel.
+  float bedY = y + 0.025*vW.x - 0.011*vW.z + 1.8*wear;
+  float veins = vnoise(vec2(u/37.0,bedY*0.31));
+  float flakes = smoothstep(0.48,0.78,veins*0.66 + mineral*0.34);
+  float stain = flakes*(1.0-isRoof)*quarryStone*lodFar;
+  alb *= mix(vec3(1.0),vec3(0.74,0.70,0.67),stain);
   float ndl = max(dot(N, uSunDir), 0.0) * smoothstep(-0.02, 0.06, dot(Ng, uSunDir));
   float sh = citadelShadow(vW, Ng) * craftShadow(vW) * cloudTransmission(vW);
   vec3 fill = mix(vec3(0.48, 0.448, 0.383), vec3(0.62, 0.71, 0.82), max(uDaylight, 0.0));
@@ -558,6 +569,14 @@ void main(){
   float recess = smoothstep(0.08,0.79,open);
   vec3 amb = A * fill * vec3(0.35,0.47,0.65) + B*uSunColor*mix(0.18,0.33,recess);
   amb *= mix(0.68,1.0,recess);
+  // Fade fine slats towards a common luminance at their aliasing limit.
+  float farGrille = smoothstep(1.15,3.8,pixelSpan);
+  if(type>5.5 && type<6.5) alb += vec3(0.061,0.052,0.044)*farGrille;
+  alb *= 1.0-0.30*isFin*farGrille;
+  if(dist<950.0 && isRoof>0.1) {
+    float courtAO = heightAO(vW,Ng);
+    amb *= mix(1.0,0.50+0.50*courtAO,isRoof*(1.0-smoothstep(500.0,950.0,dist)));
+  }
   if (dist < 850.0 && abs(Ng.y) < 0.75 && uSunDir.y > 0.0) {
     vec2 foot = vW.xz + Ng.xz * 12.0;
     float level = hmAt(foot);
@@ -675,7 +694,7 @@ export async function buildWorld(renderer, quality, progress) {
   });
   const terrain = new THREE.Mesh(tgeo.basin, terrainMat);
   terrain.frustumCulled = false;
-  scene.add(terrain, new THREE.Mesh(tgeo.patch, terrainMat));
+  scene.add(terrain, new THREE.Mesh(tgeo.patch, terrainMat), new THREE.Mesh(tgeo.ridgeMesh,terrainMat));
   // far skirt so the dune sea runs to the haze
   const skirt = new THREE.Mesh(new THREE.RingGeometry(land.half * 0.985 * Math.SQRT2, 90000, 4, 1, Math.PI / 4).rotateX(-Math.PI / 2), terrainMat);
   skirt.position.y = 2; skirt.frustumCulled = false; scene.add(skirt);
@@ -732,7 +751,7 @@ export async function buildWorld(renderer, quality, progress) {
   const depthMat = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, colorWrite: false });
   const shScene = new THREE.Scene();
   const shMesh = new THREE.Mesh(cit.geometry, depthMat); shMesh.frustumCulled = false;
-  shScene.add(new THREE.Mesh(course.geometry, depthMat),shMesh, new THREE.Mesh(cit.details, depthMat), new THREE.Mesh(tgeo.patch, depthMat));
+  shScene.add(new THREE.Mesh(tgeo.ridgeMesh,depthMat),new THREE.Mesh(course.geometry, depthMat),shMesh, new THREE.Mesh(cit.details, depthMat), new THREE.Mesh(tgeo.patch, depthMat));
   const shCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 6000);
   const bias = new THREE.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
   const tmp = new THREE.Vector3(), right = new THREE.Vector3(), upv = new THREE.Vector3();
