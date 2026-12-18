@@ -36,6 +36,14 @@ export class Sound {
     this.ratF = c.createBiquadFilter(); this.ratF.type = 'highpass'; this.ratF.frequency.value = 2600;
     this.ratG = c.createGain(); this.ratG.gain.value = 0; this.ratD = c.createGain(); this.ratD.gain.value = 0; shaper.connect(this.ratD); this.ratD.connect(this.ratG.gain);
     noise().connect(this.ratF); this.ratF.connect(this.ratG); this.ratG.connect(this.cabin);
+    // Sand against glazing and low-frequency ground wash.
+    this.gritF = c.createBiquadFilter(); this.gritF.type = 'bandpass';
+    this.gritF.frequency.value = 2650; this.gritF.Q.value = 0.7;
+    this.gritG = c.createGain(); this.gritG.gain.value = 0;
+    noise().connect(this.gritF); this.gritF.connect(this.gritG); this.gritG.connect(this.master);
+    this.washF = c.createBiquadFilter(); this.washF.type = 'lowpass'; this.washF.frequency.value = 145;
+    this.washG = c.createGain(); this.washG.gain.value = 0;
+    noise().connect(this.washF); this.washF.connect(this.washG); this.washG.connect(this.cabin);
     // weapons and explosions bypass the cabin filter; their own filter follows the camera
     this.fxF = c.createBiquadFilter(); this.fxF.type = 'lowpass'; this.fxF.frequency.value = 9000;
     const fxComp = c.createDynamicsCompressor(); fxComp.threshold.value = -10; fxComp.ratio.value = 4;
@@ -57,7 +65,10 @@ export class Sound {
     set(this.whG.gain, (0.012 + 0.03 * p) * alive);
     const v = Math.min(1, s.speed / 110);
     set(this.windF.frequency, 240 + 900 * v); set(this.windG.gain, 0.02 + 0.55 * v * v * (inside ? 0.7 : 1));
-    set(this.ratD.gain, inside ? 0.05 * p * alive : 0);
+    const wash = Math.max(0,1-s.agl/34)*Math.min(1,s.beat/5)*alive;
+    set(this.washG.gain, wash*(0.32+0.38*v));
+    set(this.gritG.gain, (inside ? 0.085 : 0.14)*s.grit*(0.4+v));
+    set(this.ratD.gain, inside ? (0.05*p+0.10*s.damage*s.damage+0.045*wash)*alive : 0);
     set(this.cabin.frequency, inside ? 1500 : 7000);
     set(this.fxF.frequency, inside ? 3200 : 11000);
   }

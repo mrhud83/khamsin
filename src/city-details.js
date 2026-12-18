@@ -63,6 +63,12 @@ export function buildCityDetails() {
     // pieces with the slope of the existing south facade.
     for (let i = 0; i < 18; i++) {
       const x = side * (120 + i * 23.5);
+      // Recessed sill, deep lintel and brass sun fins at low-pass height.
+      block(x+side*11.75, 29.3, 639.6, 19.5, 1.2, 5.8, 0);
+      block(x+side*11.75, 46.1, 640.4, 19.5, 1.4, 6.7, 0);
+      for (let j=0;j<5;++j) {
+        block(x+side*(4+j*3.8), 42.8, 641.3, 0.39, 5.35, 2.35, 8);
+      }
       block(x, 37.5, 641, 3.9, 22, 8.7, 0, 0.43);
       block(x, 48.5, 637.3, 6.1, 2.2, 7.0, 0, 0.22);
       block(x, 27.1, 646, 6.5, 2.4, 8.8, 0, 0.20);

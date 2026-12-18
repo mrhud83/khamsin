@@ -110,9 +110,42 @@ export class Post {
         col += (h(gl_FragCoord.xy) - 0.5)*0.0035*(1.0 - 0.7*lum);
         o = vec4(col, 1.0);
       }`, { t: { value: null }, bloom: { value: null }, halation: { value: null }, exposure: { value: 1 }, res: { value: new THREE.Vector2() }, sunUv: { value: new THREE.Vector2(0.5, 0.5) }, sunVis: { value: 0 } });
+    // Exterior history only. The cockpit, warning lamps and sight never enter it.
+    this.temporal = pass(`precision highp float;
+      in vec2 vUv; out vec4 o;
+      uniform sampler2D frameTex, depthTex, historyTex;
+      uniform mat4 previousFromCurrent;
+      uniform vec2 texel;
+      uniform float valid;
+      void main(){
+        vec3 now = texture(frameTex,vUv).rgb;
+        float z = texture(depthTex,vUv).r;
+        vec4 prev = previousFromCurrent*vec4(vec3(vUv,z)*2.0-1.0,1.0);
+        vec3 q = prev.xyz/max(0.0001,prev.w)*0.5+0.5;
+        vec4 old = texture(historyTex,q.xy);
+        vec2 x = vec2(texel.x,0.0), y = vec2(0.0,texel.y);
+        vec3 a = texture(frameTex,vUv-x).rgb, b = texture(frameTex,vUv+x).rgb;
+        vec3 c = texture(frameTex,vUv-y).rgb, d = texture(frameTex,vUv+y).rgb;
+        vec3 lo = min(now,min(min(a,b),min(c,d)));
+        vec3 hi = max(now,max(max(a,b),max(c,d)));
+        // Alpha stores square-root reversed depth for precision at long range.
+        float error = abs(old.a-sqrt(max(0.0,1.0-q.z)));
+        float keep = valid*(1.0-smoothstep(0.0008,0.006,error));
+        if(prev.w<=0.0 || any(lessThan(q,vec3(0))) || any(greaterThan(q,vec3(1.00001)))) keep=0.0;
+        vec3 safe = clamp(old.rgb,lo,hi);
+        float change = length(now-safe)/(0.15+length(now));
+        keep *= mix(0.79,0.08,smoothstep(0.12,0.72,change));
+        o = vec4(mix(now,safe,keep),sqrt(max(0.0,1.0-z)));
+      }`, {frameTex:{value:null},depthTex:{value:null},historyTex:{value:null},
+        previousFromCurrent:{value:new THREE.Matrix4()},texel:{value:new THREE.Vector2()},valid:{value:0}});
+    this.present = pass(`precision highp float; in vec2 vUv; out vec4 o; uniform sampler2D t;
+      void main(){ o=vec4(texture(t,vUv).rgb,1.0); }`,{t:{value:null}});
+    this.previous = new THREE.Matrix4();
+    this.current = new THREE.Matrix4();
     this.resize(1, 1);
   }
   resize(w, h) {
+    this.releaseHistory();
     this.w = w; this.h = h;
     if (this.main) { this.main.dispose(); this.resolved.dispose(); this.chain.forEach((c) => c.dispose()); this.ups.forEach((c) => c.dispose()); }
     const opt = { type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false };
@@ -127,6 +160,44 @@ export class Post {
       if (i > 0) this.ups.push(new THREE.WebGLRenderTarget(this.chain[i-1].width, this.chain[i-1].height, opt));
     }
     this.final.uniforms.res.value.set(w, h);
+  }
+  releaseHistory() {
+    if (this.history) {
+      this.history.forEach(t=>t.dispose());
+      this.layer.dispose();
+      this.history = this.layer = null;
+    }
+    this.temporal.uniforms.valid.value = 0;
+    this.jitter = 0;
+  }
+  beginExterior(cam) {
+    if (!this.history) {
+      const opt = {type:THREE.HalfFloatType,depthBuffer:false};
+      this.history = [0,1].map(()=>new THREE.WebGLRenderTarget(this.w,this.h,opt));
+      this.layer = new THREE.WebGLRenderTarget(this.w,this.h,{...opt,depthBuffer:true,
+        depthTexture:new THREE.DepthTexture(this.w,this.h,THREE.UnsignedIntType)});
+    }
+    const i = this.jitter++ & 3;
+    cam.projectionMatrix.elements[8] += [-0.25,0.75,-0.75,0.25][i]/this.w;
+    cam.projectionMatrix.elements[9] += [-0.75,-0.25,0.25,0.75][i]/this.h;
+    cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
+    this.current.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse);
+    return this.layer;
+  }
+  endExterior(cam) {
+    const u = this.temporal.uniforms;
+    u.previousFromCurrent.value.copy(this.current).invert().premultiply(this.previous);
+    this.previous.copy(this.current);
+    u.texel.value.set(1/this.w,1/this.h);
+    u.frameTex.value = this.layer.texture;
+    u.depthTex.value = this.layer.depthTexture;
+    u.historyTex.value = this.history[0].texture;
+    this.blit(this.temporal,this.history[1]);
+    this.history.reverse();
+    u.valid.value = 1;
+    this.present.uniforms.t.value = this.history[0].texture;
+    this.blit(this.present,this.main);
+    cam.updateProjectionMatrix();
   }
   blit(mat, target) { this.quad.material = mat; this.r.setRenderTarget(target); this.r.render(this.scene, this.cam); }
   render() {

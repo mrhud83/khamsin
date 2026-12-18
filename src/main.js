@@ -80,6 +80,7 @@ function resetLook() {
 function setView(next) {
   view = next;
   cameraSelect.value = next;
+  $('pilot-field').hidden = next !== 'cockpit';
   $('scene-lens-field').hidden = next === 'cockpit';
   resetLook();
 }
@@ -168,7 +169,9 @@ let chaseDist = 26;
 const chaseYaw = { v: 0 };
 const headOff = new THREE.Vector3(), headVel = new THREE.Vector3();
 let time = 0, cabinSun = 1, sunVis = 1;
-const cockpitLook = -0.14;
+const cockpitLook = -0.086;
+const pilotAngle = $('pilot-angle');
+const weather = $('weather');
 const tmpV = new THREE.Vector3(), tmpV2 = new THREE.Vector3(), tmpQ = new THREE.Quaternion(), tmpE = new THREE.Euler();
 
 function restartMission() {
@@ -179,6 +182,7 @@ function restartMission() {
   setView('cockpit');
 }
 function respawn() {
+  post.releaseHistory();
   flight.reset();
   resetLook();
   headOff.set(0, 0, 0);
@@ -219,6 +223,9 @@ async function init() {
   }
   refreshReflections();
   craft = buildAircraft(renderer, cubeRT.texture, quality, world.sunDirection);
+  craft.glassMat.uniforms.uGround = world.shared.uHM;
+  const center = world.shared.uHMC.value;
+  craft.glassMat.uniforms.uMap.value.set(center.x,center.y,0.5/world.shared.uHMHalf.value);
   await craft.ready;
   acScene.add(craft.root);
   sunLight = new THREE.DirectionalLight(new THREE.Color().fromArray(TIME_OF_DAY.sunset.color).multiplyScalar(1 / 2.7), 2.7 * Math.PI);
@@ -231,6 +238,16 @@ async function init() {
   combat = new Combat({ renderer, world, flight, craft, sound, acScene, quality, coarse });
   bindSceneControls(refreshReflections);
   bindFireButtons();
+  $('gate-run').addEventListener('click', () => {
+    toggleScene(false); restartMission();
+    flight.pos.copy(world.course.start);
+    flight.heading = 0; flight.quat.identity(); flight.vel.set(0,0,-48);
+    flight.speed = flight.fwdSpeed = 48;
+    flight.agl = flight.pos.y-world.groundHeight(flight.pos.x,flight.pos.z)-2.2;
+    combat.runGate = 0; combat.breakT = Infinity;
+    combat.notice('South passage · Clear all three spans');
+    resetLook();
+  });
   $('again').addEventListener('click', restartMission);
   $('restart').addEventListener('click', () => { toggleScene(false); restartMission(); });
   recorder = new Recorder({
@@ -282,6 +299,7 @@ function bindSceneControls(refreshReflections) {
     });
   }
   function updateLevels() {
+    $('angle-value').value = pilotAngle.value + '°' + (pilotAngle.value === '74' ? ' · Wide' : '');
     world.shared.uDust.value = Number(dust.value) / 100;
     exposureEV = Number(exposure.value);
     $('scene-dust-value').value = dust.value + '%';
@@ -289,11 +307,13 @@ function bindSceneControls(refreshReflections) {
   }
   $('scene-toggle').addEventListener('click', () => toggleScene());
   timeSelect.addEventListener('change', updateTime);
+  pilotAngle.addEventListener('input', updateLevels);
   dust.addEventListener('input', updateLevels);
   exposure.addEventListener('input', updateLevels);
   cameraSelect.addEventListener('change', () => setView(cameraSelect.value));
   $('scene-reset').addEventListener('click', () => {
     timeSelect.value = 'sunset';
+    $('sampling').value = 'standard'; pilotAngle.value = 74; weather.value = '1';
     dust.value = 100;
     exposure.value = 0;
     lensSelect.value = 'auto';
@@ -314,11 +334,15 @@ function simulate(dt) {
   if (!combat.downed && !combat.dead) flight.updateSkim(dt, inp.dash);
   else flight.surge = 0;
   acc += dt; const h = 1 / 120; let n = 0;
+  const beforeZ = flight.pos.z;
   const prevGround = flight.onGround, prevCrash = flight.crashed;
   while (acc >= h && n < 8) { flight.step(h, inp); acc -= h; n++; }
   if (n === 8) acc = 0;
+  if (!flight.crashed && world.course.blocked(flight.pos,flight.pos,2.6)) flight.crash();
   if (!prevGround && flight.onGround) sound.bump(0.3 + flight.hardLanding);
+  if (combat.runGate >= 0 && !flight.crashed) combat.checkGate(beforeZ);
   if (!prevCrash && flight.crashed) sound.bump(1.6);
+  if (!combat.dead) combat.fx.downwash(dt, flight);
   combat.update(dt, fire.mg, fire.cannon, camW, view);
   // shot down: cut to a slow orbit over the wreck
   if (combat.dead && !deathView) { deathView = true; setView('high'); }
@@ -336,18 +360,17 @@ function placeCameras(dt) {
     const ph = craft.phaseRef(), vib = 0.0012 * (0.3 + flight.power) * Math.min(1, flight.beat / 4);
     tmpV2.copy(EYE_LOCAL).add(headOff); tmpV2.y += Math.sin(ph) * vib + Math.sin(ph * 2.0 + 1.0) * vib * 0.5; tmpV2.x += Math.sin(ph * 0.5 + 2.0) * vib * 0.4;
     // lean into the look direction a little, like a pilot peering round a frame
-    tmpV2.x += -Math.sin(look.yaw) * 0.06; tmpV2.z += (1 - Math.cos(look.yaw)) * 0.05;
+    tmpV2.x += -Math.sin(look.yaw) * 0.115; tmpV2.z += (1 - Math.cos(look.yaw)) * 0.05;
     camC.position.copy(tmpV2).applyMatrix4(craft.root.matrixWorld);
     // Narrow displays see more of the overhead canopy. Re-aim that wider vertical
     // field over the nose while retaining the pilot's look and the aircraft's attitude.
     const portraitFraming = 1 - THREE.MathUtils.smoothstep(camC.aspect, 0.53, 1.05);
-    const pitch = look.pitch - 0.07 * portraitFraming;
+    const pitch = look.pitch - 0.024 * portraitFraming;
     tmpE.set(pitch, look.yaw, flight.rates.z * -0.02, 'YXZ'); tmpQ.setFromEuler(tmpE);
     camC.quaternion.copy(flight.quat).multiply(tmpQ);
-    const landscapeFov = 58 + flight.surge * 3 + Math.min(7, sp * 0.045);
-    // Keep the handgrips in frame on portrait screens without expanding the landscape view.
-    const portraitFov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(26)) / camC.aspect));
-    camC.fov = Math.max(landscapeFov, Math.min(90, portraitFov));
+    const landscapeFov = Number(pilotAngle.value) + flight.surge * 2;
+    // Preserve peripheral glass on narrow screens.
+    camC.fov = THREE.MathUtils.lerp(landscapeFov,98 + (landscapeFov-74)*0.72,portraitFraming);
   } else {
     // chase: yaw follows the aircraft with a soft spring; the mouse orbits
     let dy = flight.heading - chaseYaw.v; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); chaseYaw.v += dy * Math.min(1, dt * 2.4);
@@ -376,15 +399,17 @@ function placeCameras(dt) {
   camW.position.copy(camC.position); camW.quaternion.copy(camC.quaternion); camW.fov = camC.fov; camW.updateProjectionMatrix(); camW.updateMatrixWorld(true);
 }
 function render(dt) {
-  time += dt;
+  if (!paused) time += dt;
   world.shared.uTime.value = time; world.updateTraffic(time);
   // how much sun reaches the aircraft (mountain and citadel shadows)
-  const sv = world.sunAt(flight.pos); sunVis += (sv - sunVis) * Math.min(1, dt * 6);
+  const air = world.weatherAt(flight.pos, Number(weather.value), time);
+  combat.grit = air.grit;
+  const sv = world.sunAt(flight.pos)*air.light; sunVis += (sv - sunVis) * Math.min(1, dt * 6);
   sunLight.intensity = 2.7 * Math.PI * sunVis;
   sunLight.target.position.copy(flight.pos); sunLight.position.copy(flight.pos).addScaledVector(world.sunDirection, 30); sunLight.target.updateMatrixWorld();
   // sun through the canopy onto the cabin floor: strongest when the sun is high in the pilot's sky
   tmpV.copy(world.sunDirection).applyQuaternion(tmpQ.copy(flight.quat).invert()); cabinSun = Math.max(0.25, tmpV.y + 0.4);
-  Object.assign(state, { speed: flight.speed, alt: flight.pos.y, agl: flight.agl, vs: flight.vs, beat: flight.beat, power: flight.power, pitch: flight.pitch, roll: flight.roll, heading: flight.heading, headingDeg: -flight.heading * 180 / Math.PI, x: flight.pos.x, z: flight.pos.z, sweep: flight.sweep, fwd: Math.min(1, flight.fwdSpeed / 60), inPitch: inp.pitch, inRoll: inp.roll, inYaw: inp.yaw, inLift: inp.lift, sun: sunVis, cabinSun, sunX: tmpV.x, raiders: combat.raiders.list, terrainAlert: flight.terrainAlert, charge: flight.charge, surge: flight.surge, daylight: world.shared.uDaylight.value, assist: flight.assist, crashed: flight.crashed });
+  Object.assign(state, { speed: flight.speed, alt: flight.pos.y, agl: flight.agl, vs: flight.vs, beat: flight.beat, power: flight.power, pitch: flight.pitch, roll: flight.roll, heading: flight.heading, headingDeg: -flight.heading * 180 / Math.PI, x: flight.pos.x, z: flight.pos.z, sweep: flight.sweep, fwd: Math.min(1, flight.fwdSpeed / 60), inPitch: inp.pitch, inRoll: inp.roll, inYaw: inp.yaw, inLift: inp.lift, sun: sunVis, cabinSun, sunX: tmpV.x, indirect: world.cabinLight(flight.pos,flight.heading,air.light,dt), grit: air.grit, damage: 1-combat.health/100, raiders: combat.raiders.list, terrainAlert: flight.terrainAlert, charge: flight.charge, surge: flight.surge, daylight: world.shared.uDaylight.value, assist: flight.assist, crashed: flight.crashed });
   craft.update(dt, state);
   craft.setInside(view === 'cockpit');
   acScene.environmentIntensity = view === 'cockpit' ? 0.48 : 0.87;
@@ -404,10 +429,17 @@ function render(dt) {
   const expT = daylightExposure(sunVis) * 2 ** exposureEV;
   post.exposure += (expT - post.exposure) * Math.min(1, dt * (expT < post.exposure ? 2.5 : 1.0));
 
-  renderer.setRenderTarget(post.main); renderer.clear();
+  const temporal = view === 'cockpit' && $('sampling').value === 'temporal';
+  if (!temporal && post.history) post.releaseHistory();
+  renderer.setRenderTarget(temporal ? post.beginExterior(camW) : post.main); renderer.clear();
   renderer.render(world.scene, camW);
   renderer.render(combat.raiders.scene, camW);
-  if (view === 'cockpit') { renderer.render(combat.fx.scene, camW); renderer.clearDepth(); renderer.render(acScene, camC); }
+  if (view === 'cockpit') {
+    renderer.render(combat.fx.scene, camW);
+    if (temporal) post.endExterior(camW);
+    renderer.clearDepth();
+    renderer.render(acScene, camC);
+  }
   else { renderer.render(acScene, camC); renderer.render(combat.fx.scene, camW); }
   post.render();
   drawHud();

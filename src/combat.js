@@ -46,12 +46,12 @@ export class Combat {
     // master warning: a red lens on the instrument hood, with a lamp that floods the cabin when it flashes
     this.warnMat = new THREE.MeshStandardMaterial({ color: 0x2a0503, emissive: new THREE.Color(1, 0.06, 0.02), emissiveIntensity: 0, roughness: 0.3 });
     const housing = new THREE.MeshStandardMaterial({ color: 0x1b1916, roughness: 0.8, metalness: 0.3 });
-    const g = new THREE.Group(); g.position.set(0, 0.895, -1.39); g.rotation.x = -0.35; body.add(g);
+    const g = new THREE.Group(); g.position.set(0, 0.852, -1.39); g.rotation.x = -0.35; body.add(g);
     for (const x of [-0.105, 0.105]) {
       const box = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.03, 0.034), housing); box.position.x = x; g.add(box);
       const lens = new THREE.Mesh(new THREE.BoxGeometry(0.058, 0.02, 0.006), this.warnMat); lens.position.set(x, 0.002, 0.018); g.add(lens);
     }
-    this.warnLight = new THREE.PointLight(0xff1a08, 0, 2.6, 2); this.warnLight.position.set(0, 0.95, -1.25); body.add(this.warnLight);
+    this.warnLight = new THREE.PointLight(0xff1a08, 0, 2.6, 2); this.warnLight.position.set(0, 0.907, -1.25); body.add(this.warnLight);
     // muzzle flash lighting the nose and lower glazing
     this.gunLight = new THREE.PointLight(0xffb36b, 0, 9, 2); this.gunLight.position.set(0, -0.9, -2.6); body.add(this.gunLight);
     // explosions nearby light the airframe and the cockpit
@@ -64,10 +64,32 @@ export class Combat {
     this.raiders.clear(); this.fx.clear();
     this.health = 100; this.kills = 0; this.wave = 0; this.breakT = 3.5; this.hurt = 0; this.warn = 0;
     this.downed = false; this.dead = false; this.deadT = 0; this.overShown = false;
+    this.runGate = -1; this.downT = 0; this.bannerT = 0;
+    this.shake = this.hitMark = this.mgT = this.canT = 0;
+    this.$('banner').classList.remove('show');
     this.craft.root.visible = true;
     this.$('over').classList.add('hide');
     document.body.classList.remove('over');
     this.updateStatus();
+  }
+
+  notice(text) {
+    const b = this.$('banner'); b.textContent = text;
+    b.classList.add('show'); this.bannerT = 2.5;
+  }
+  checkGate(beforeZ) {
+    const fl = this.flight, gate = this.world.course.gates[this.runGate];
+    if (beforeZ <= gate.z || fl.pos.z > gate.z) return;
+    if (Math.abs(fl.pos.x-gate.x)>29 || fl.pos.y>gate.lintel-2.6) {
+      this.notice('Span missed · Circle back');
+      return;
+    }
+    this.sound.click();
+    this.runGate++;
+    if (this.runGate === 3) {
+      this.runGate = -1; this.breakT = 4; fl.charge = 1;
+      this.notice('Passage clear · Surge ready');
+    } else this.notice('Span '+this.runGate+' / 3 · Keep low');
   }
 
   // ---------------------------------------------------------------- frame
@@ -78,6 +100,8 @@ export class Combat {
     const eye = this._e.copy(EYE_LOCAL).applyQuaternion(q).add(fl.pos);
     const player = { pos: (this._pp || (this._pp = new THREE.Vector3())).copy(HIT_CENTRE).applyQuaternion(q).add(fl.pos), vel: fl.vel, speed: fl.speed, dead: this.downed || this.dead };
     this.player = player;
+    const grit = this.grit || 0;
+    player.visibility = 540-365*grit;
 
     // waves
     if (this.started && !this.dead) {
@@ -107,6 +131,11 @@ export class Combat {
       const p0 = b.p.clone();
       if (b.kind === 'cannon') b.v.y -= 9.81 * 0.5 * dt;
       b.p.addScaledVector(b.v, dt);
+      if (this.world.course.blocked(p0,b.p)) {
+        if (b.kind==='cannon') this.detonate(b.p.clone(),null,b.v,true);
+        else fx.groundHit(b.p.clone(),false);
+        b.dead = true; continue;
+      }
       let hit = false;
       for (const e of list) {
         if (e.state !== 'fly') continue;
@@ -147,6 +176,7 @@ export class Combat {
       if (b.dead) continue;
       b.t += dt;
       const p0 = b.p.clone(); b.p.addScaledVector(b.v, dt);
+      if (this.world.course.blocked(p0,b.p)) { b.dead = true; continue; }
       if (!this.downed && !this.dead) {
         const t = segSphere(p0, b.p, player.pos, PLAYER_R);
         if (t >= 0) { this.hitPlayer(p0.lerp(b.p, t), b); b.dead = true; continue; }
@@ -252,7 +282,7 @@ export class Combat {
     for (const e of this.raiders.list) {
       if (e.state !== 'fly') continue;
       const d = this._v.subVectors(e.pos, eye); const dist = d.length();
-      if (dist > 1400) continue;
+      if (dist > 1400 || this.world.course.blocked(eye,e.pos)) continue;
       const a = Math.acos(clamp(d.dot(fwd) / dist, -1, 1));
       if (a < bestA) { bestA = a; best = e; }
     }
@@ -375,7 +405,7 @@ export class Combat {
     if (h !== this._h) { this._h = h; this.$('hpFill').style.transform = `scaleX(${h / 100})`; this.$('hp').classList.toggle('low', h < 30); }
     const s = `${this.kills}`;
     if (s !== this._k) { this._k = s; this.$('kills').textContent = s; }
-    const w = `W${Math.max(1, this.wave)}`;
+    const w = this.runGate >= 0 ? `G${this.runGate+1}/3` : `W${Math.max(1, this.wave)}`;
     if (w !== this._w) { this._w = w; this.$('waveLbl').textContent = w; }
   }
 
@@ -388,6 +418,18 @@ export class Combat {
     const sx = (v) => (v.x * 0.5 + 0.5) * W, sy = (v) => (-v.y * 0.5 + 0.5) * H;
     const v = this._v;
     if (!this.dead && !this.downed) {
+      if (this.runGate >= 0) {
+        const gate = this.world.course.gates[this.runGate];
+        v.set(gate.x,gate.lintel-20,gate.z).project(cam);
+        if (v.z < 1 && Math.abs(v.x)<0.95 && Math.abs(v.y)<0.9 && Math.abs(gate.z-fl.pos.z)>45) {
+          g.save(); g.translate(sx(v),sy(v)); g.strokeStyle='rgba(255,229,160,0.85)';
+          g.lineWidth=1.5; g.beginPath(); g.moveTo(-16,-6); g.lineTo(-16,5); g.lineTo(-10,5);
+          g.moveTo(16,-6); g.lineTo(16,5); g.lineTo(10,5); g.stroke();
+          g.fillStyle='#ffe8be';g.font='600 10px system-ui';g.textAlign='center';
+          g.shadowColor='#251604';g.shadowBlur=3;
+          g.fillText(Math.round(Math.hypot(fl.pos.x-gate.x,fl.pos.z-gate.z))+' m',0,21);g.restore();
+        }
+      }
       // The cue stays clear of the targeting diamond and is included in recordings.
       if (fl.charge > 0 || fl.surge > 0 || fl.terrainAlert > 0) {
         g.save();

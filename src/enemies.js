@@ -259,11 +259,11 @@ export class Raiders {
         e.bank += (bankT - e.bank) * Math.min(1, dt * 2.5);
         this.orient(e, e.bank);
         e.phase += dt * (6.2 + 3 * Math.max(0, e.dir.y)) * Math.PI * 2 * 0.55;
-        if (e.pos.y < gh(e.pos.x, e.pos.z) + 2) { this.kill(e, ctx, null); this.impact(e, ctx); continue; }
+        if (this.world.course.blocked(e.pos,e.pos,3) || e.pos.y < gh(e.pos.x, e.pos.z) + 2) { this.kill(e, ctx, null); this.impact(e, ctx); continue; }
 
         // guns: short bursts when the player sits in front of the nose
         e.cool -= dt;
-        if (!player.dead && dist < 540) {
+        if (!player.dead && dist < player.visibility && !this.world.course.blocked(e.pos,player.pos)) {
           const tof = dist / 640;
           const aim = this._x.copy(player.pos).addScaledVector(player.vel, tof).sub(e.pos).normalize();
           const inCone = e.dir.dot(aim) > Math.cos(0.11);

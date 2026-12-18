@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { causeway } from './causeway.js';
 import { loadTerrain } from './terrain.js';
 import { SURFACE_SAMPLING } from './surface-sampling.js';
 import { loadCitadel, HM_HALF, HM_CX, HM_CZ } from './citadel.js';
@@ -17,6 +18,29 @@ uniform float uTime;
 uniform vec3 uSunColor;
 uniform float uDaylight;
 uniform float uDust;
+uniform vec3 uFront; // wind-axis position, half width and extinction per metre
+uniform float uCover;
+float cloudTransmission(vec3 p) {
+  vec2 intercept = p.xz + uSunDir.xz * (1850.0-p.y)/max(0.1,uSunDir.y);
+  vec2 q = (intercept - uTime*vec2(24.0,-8.0))/vec2(580.0,350.0);
+  float layer = 0.5 + 0.32*sin(q.x+0.6*sin(q.y)) + 0.18*sin(q.y*1.71-q.x*0.56);
+  return 1.0-uCover*smoothstep(0.48,0.91,layer);
+}
+// Integrate a moving bell-shaped curtain along the ray. The cumulative
+// smoothstep avoids missing narrow fronts across a long viewing distance.
+float airborneSand(vec3 d, float distanceToSurface){
+  if (uFront.z <= 0.0) return 0.0;
+  float t = min(distanceToSurface,4500.0);
+  float a = (dot(cameraPosition.xz,vec2(0.96,-0.28))-uFront.x)/uFront.y;
+  float delta = dot(d.xz,vec2(0.96,-0.28))*t/uFront.y;
+  float b = a + delta;
+  float density = abs(delta)<0.005 ? 0.75*max(0.0,1.0-a*a) :
+    (smoothstep(-1.0,1.0,b)-smoothstep(-1.0,1.0,a))/delta;
+  float mid = clamp(-a/(abs(delta)>0.005?delta:1.0),0.0,1.0);
+  vec3 zone = cameraPosition + d*(mid*t);
+  float belt = 1.0-smoothstep(110.0,500.0,zone.y);
+  return t*density*uFront.z*belt;
+}
 float hash11(float p){ p = fract(p*0.1031); p *= p+33.33; p *= p+p; return fract(p); }
 float hash21(vec2 p){ vec3 p3 = fract(vec3(p.xyx)*0.1031); p3 += dot(p3, p3.yzx+33.33); return fract((p3.x+p3.y)*p3.z); }
 float vnoise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
@@ -84,6 +108,7 @@ vec3 applyFog(vec3 col, vec3 wp){
     * dustRate * uDust * (1.0 - 0.61*aboveBasin);
   float mu = max(dot(dir, uSunDir), 0.0);
   vec3 dustLight = (fogColor(dir)*0.69 + vec3(0.245, 0.160, 0.083) * (1.0 + uDaylight*0.80)) * (1.0 + 1.00*pow(mu, 13.0));
+  dust += airborneSand(dir,dist);
   float total = haze + dust;
   vec3 scatter = mix(fogColor(dir), dustLight, dust/max(total, 1e-4));
   float transmittance = exp(-total);
@@ -355,7 +380,7 @@ void main(){
   alb *= 1.0 - outerLand*upland*(0.10 + 0.13*gully)*(0.40 + 0.60*striation);
   vec3 N = normalize(mix(nSand, nRock, rockAmt));
   float ndl = max(dot(N, uSunDir), 0.0);
-  float sh = mix(relief.r, 1.0, vRelief) * citadelShadow(vW, Ng) * craftShadow(vW);
+  float sh = mix(relief.r, 1.0, vRelief) * citadelShadow(vW, Ng) * craftShadow(vW) * cloudTransmission(vW);
   float ao = mix(lm.g, max(lm.g, 0.7), vRelief) * heightAO(vW, Ng);
   ao *= (1.0 - vRelief*slope*(0.11 + 0.19*fracture)) * (1.0 - upland*gully*0.26);
   float litFace = smoothstep(-0.19, 0.14, dot(Ng, uSunDir));
@@ -498,7 +523,7 @@ void main(){
   N = normalize(mix(N, fractureNormal, quarryStone*(1.0-sandAmt)*0.40));
   N = normalize(mix(N, triN(uConN, vW/1.9, Ng, w, 0.84), nearK*0.48*(1.0-sandAmt)));
   float ndl = max(dot(N, uSunDir), 0.0) * smoothstep(-0.02, 0.06, dot(Ng, uSunDir));
-  float sh = citadelShadow(vW, Ng) * craftShadow(vW);
+  float sh = citadelShadow(vW, Ng) * craftShadow(vW) * cloudTransmission(vW);
   vec3 fill = mix(vec3(0.48, 0.448, 0.383), vec3(0.62, 0.71, 0.82), max(uDaylight, 0.0));
   fill = mix(fill, vec3(0.19, 0.22, 0.29), max(-uDaylight, 0.0));
   // Estimate a sunlit patch of paving outside the wall. The height and
@@ -549,9 +574,11 @@ void main(){
     c = mix(c, vec3(0.32, 0.293, 0.243)*(0.9 + 1.6*pow(mu, 18.0)), cl*(1.0 + min(uDaylight, 0.0)*0.85));
     // sun disc with limb darkening
     float ang = acos(clamp(dot(d, uSunDir), -1.0, 1.0));
-    float disc = smoothstep(0.0125, 0.0095, ang);
+    float disc = (1.0-smoothstep(0.0095,0.0125,ang))*cloudTransmission(cameraPosition);
     c += uDisc * uSunColor * 60.0 * disc * (0.6 + 0.4*sqrt(max(1.0 - ang*ang/0.000156, 0.0)));
   }
+  float wall = airborneSand(d,4500.0)*(1.0-smoothstep(0.015,0.55,d.y));
+  c = mix(c, fogColor(d)*vec3(1.28,1.06,0.87), 1.0-exp(-wall));
   outColor = vec4(c, 1.0);
 }`;
 
@@ -596,6 +623,7 @@ export async function buildWorld(renderer, quality, progress) {
   const shFar = mkShadowRT(quality.shadowRes), shNear = mkShadowRT(quality.shadowRes);
   const atmosphere = {
     uSunDir: { value: sunDirection }, uSunColor: { value: sunColor },
+    uFront: { value: new THREE.Vector3(0,1,0) }, uCover: { value: 0 },
     uDaylight: { value: initialSun.daylight }, uDust: { value: 1 }, uTime: { value: 0 },
   };
   const shared = {
@@ -627,6 +655,8 @@ export async function buildWorld(renderer, quality, progress) {
     defines: { FOG_STEPS: quality.msaa <= 2 ? 6 : 12 }, glslVersion: THREE.GLSL3, vertexShader: CIT_VERT, fragmentShader: CITADEL_FRAG, side: THREE.DoubleSide,
     uniforms: { ...shared, uConC: { value: T.Concrete012_c }, uConN: { value: T.Concrete012_n }, uConM: { value: T.Concrete036_c }, uSandC: { value: T.Ground054_c }, uStoneC: { value: T.canyon_sandstone_c }, uStoneN: { value: T.canyon_sandstone_n }, uAScale: { value: cit.aScale } },
   });
+  const course = causeway((x,z)=>cit.sampleHM(x,z));
+  scene.add(new THREE.Mesh(course.geometry,citadelMat));
   for (const cg of cit.chunks) scene.add(new THREE.Mesh(cg, citadelMat));
 
   // sky
@@ -673,7 +703,7 @@ export async function buildWorld(renderer, quality, progress) {
   const depthMat = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, colorWrite: false });
   const shScene = new THREE.Scene();
   const shMesh = new THREE.Mesh(cit.geometry, depthMat); shMesh.frustumCulled = false;
-  shScene.add(shMesh, new THREE.Mesh(cit.details, depthMat), new THREE.Mesh(tgeo.patch, depthMat));
+  shScene.add(new THREE.Mesh(course.geometry, depthMat),shMesh, new THREE.Mesh(cit.details, depthMat), new THREE.Mesh(tgeo.patch, depthMat));
   const shCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 6000);
   const bias = new THREE.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
   const tmp = new THREE.Vector3(), right = new THREE.Vector3(), upv = new THREE.Vector3();
@@ -704,6 +734,23 @@ export async function buildWorld(renderer, quality, progress) {
     renderShadow(shNear, nearC, NEAR_HALF, shared.uShNearM.value);
   }
 
+  // Keep the cockpit, the sky and the stone under the same cloud deck.
+  function weatherAt(p, mode, time) {
+    const f = shared.uFront.value;
+    const storm = mode === 2;
+    const strength = mode ? Math.min(shared.uDust.value, 1.8) : 0;
+    // Rotate through a distant, faded-out reset to avoid a visible jump.
+    const phase = (time*(storm ? 0.013 : 0.008) + (storm ? 0.49 : 0.36)) % 1;
+    const fade = THREE.MathUtils.smoothstep(Math.min(phase,1-phase),0,0.13);
+    f.set((phase-0.5)*6400-460, storm ? 820 : 370, (storm ? 0.0055 : 0.00155)*strength*fade);
+    const a = (p.x*0.96-p.z*0.28-f.x)/f.y;
+    const grit = Math.min(1, 0.75*Math.max(0,1-a*a)*f.z*240*(1-THREE.MathUtils.smoothstep(p.y,110,500)));
+    const cover = shared.uCover.value = mode ? (storm ? 0.54 : 0.31) : 0;
+    const h = (1850-p.y)/Math.max(0.1,sunDirection.y);
+    const x = (p.x+sunDirection.x*h-time*24)/580, y = (p.z+sunDirection.z*h+time*8)/350;
+    const layer = 0.5+0.32*Math.sin(x+0.6*Math.sin(y))+0.18*Math.sin(y*1.71-x*0.56);
+    return { grit, light: (1-cover*THREE.MathUtils.smoothstep(layer,0.48,0.91))*(1-0.66*grit) };
+  }
   // CPU queries
   const groundHeight = (x, z) => {
     const h = cit.sampleHM(x, z);
@@ -734,7 +781,40 @@ export async function buildWorld(renderer, quality, progress) {
     if (sunDirection.y > 0) updateFarShadow();
   }
 
-  return { scene, shared, sunDirection, sunColor, setTimeOfDay, groundHeight, sunAt, updateNearShadow, updateTraffic, skyMat, sky, triCount: cit.triCount, solids: cit.solids, ATMO };
+  // Refresh one azimuth at a time. A visible patch receives direct sun
+  // plus sky fill and returns a cosine-weighted contribution to the cabin.
+  const lobes = new Float32Array(8), obstruction = new Float32Array(8);
+  const indirect = { energy: 0, side: 0, sky: 1 };
+  const point = new THREE.Vector3();
+  let lobe = 0;
+  function cabinLight(p,heading,transmission,dt) {
+    const i = lobe++ % 8, a = i*Math.PI/4, dx = Math.cos(a), dz = Math.sin(a);
+    let value = 0, blocked = 0;
+    for (const radius of [13,40,110]) {
+      const x = p.x + radius*dx, z = p.z + radius*dz;
+      const h = groundHeight(x,z);
+      const gap = p.y-h;
+      const wall = gap < 0;
+      const incidence = wall ? Math.max(0,-dx*sunDirection.x-dz*sunDirection.z) :
+        Math.max(0,sunDirection.y);
+      point.set(x-(wall?5*dx:0),Math.min(p.y,h)+2,z-(wall?5*dz:0));
+      const weight = 1/(1+Math.max(0,gap)/radius);
+      value = Math.max(value,weight*(0.12+incidence*sunAt(point)*transmission));
+      if (wall) { blocked = Math.atan(-gap/radius)*0.637; break; }
+    }
+    lobes[i] = value; obstruction[i] = blocked;
+    let energy=0, side=0, occlusion=0;
+    for(let j=0;j<8;++j) {
+      energy += lobes[j]; side += lobes[j]*Math.cos(j*Math.PI/4+heading);
+      occlusion += obstruction[j];
+    }
+    const k = 1-Math.exp(-dt*7);
+    indirect.energy += k*(energy/8-indirect.energy);
+    indirect.side += k*(Math.max(-1,Math.min(1,side*0.6))-indirect.side);
+    indirect.sky += k*(1-occlusion/8-indirect.sky);
+    return indirect;
+  }
+  return { scene, course, shared, sunDirection, sunColor, setTimeOfDay, cabinLight, weatherAt, groundHeight, sunAt, updateNearShadow, updateTraffic, skyMat, sky, triCount: cit.triCount, solids: cit.solids, ATMO };
 }
 
 export { ATMO };

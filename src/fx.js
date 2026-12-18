@@ -332,6 +332,7 @@ export class FX {
     this.glow = new Pool(lite ? 1600 : 2800, glowMat);
     this.smoke.mesh.renderOrder = 1; this.glow.mesh.renderOrder = 2;
     this.scene.add(this.smoke.mesh, this.glow.mesh);
+    this.wakeTime = 0; this.wakeRate = lite ? 11 : 20;
     this.wind = new THREE.Vector3(5.5, 0, -1.8);
     this.burners = [];
     this.flashes = [];
@@ -355,6 +356,27 @@ export class FX {
     let s = this.sunCache.get(key);
     if (s === undefined) { s = this.world.sunAt(p); if (this.sunCache.size > 4000) this.sunCache.clear(); this.sunCache.set(key, s); }
     return s;
+  }
+  downwash(dt, fl) {
+    const dust = Math.min(1.5,this.world.shared.uDust.value);
+    const force = (1-smooth(2,34,fl.agl)) * Math.min(1,fl.beat/5) * dust;
+    if (fl.crashed || force < 0.03) { this.wakeTime = 0; return; }
+    this.wakeTime += dt*this.wakeRate*Math.min(1,force*1.8);
+    const c = Math.cos(fl.heading), s = Math.sin(fl.heading);
+    while (this.wakeTime >= 1) {
+      this.wakeTime--;
+      for (const side of [-1,1]) {
+        const out = side*rr(3,7), back = rr(4,9);
+        const x = fl.pos.x + c*out + s*back, z = fl.pos.z - s*out + c*back;
+        const y = this.world.groundHeight(x,z);
+        if (Math.abs(y-(fl.pos.y-fl.agl-2.2)) > 5) continue;
+        const p = new THREE.Vector3(x,y+0.7,z);
+        const kick = side*rr(7,17)*force;
+        const v = new THREE.Vector3(c*kick+s*6,rr(1.2,4.5)*force,-s*kick+c*6);
+        this.puff(p,{ v, s0:rr(3,6), s1:rr(15,26), life:rr(1.7,3.1), drag:0.82,
+          buoy:0.8, c:[0.69,0.48,0.29], a:Math.min(0.51,force*0.40), rv:-side*0.54, wind:1.3 });
+      }
+    }
   }
   clearSunCache() { this.sunCache.clear(); }
 
@@ -532,6 +554,7 @@ export class FX {
   }
 
   clear() {
+    this.wakeTime = 0;
     this.smoke.n = 0; this.glow.n = 0; this.burners.length = 0; this.debris.length = 0; this.flashes.length = 0; this.debrisMesh.count = 0;
   }
 }

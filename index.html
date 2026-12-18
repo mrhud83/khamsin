@@ -46,6 +46,7 @@
     <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.6 7.6 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7.4 7.4 0 0 0-1.7-1L15 3.5h-4l-.4 2.5a7.4 7.4 0 0 0-1.7 1l-2.4-1-2 3.4L6.6 11a7.6 7.6 0 0 0 0 2l-2 1.6 2 3.4 2.4-1a7.4 7.4 0 0 0 1.7 1l.3 2.5h4l.4-2.5a7.4 7.4 0 0 0 1.7-1l2.4 1 2-3.4zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></svg>
   </button>
   <section id="scene-panel" aria-label="Options" hidden>
+    <div class="scene-row"><button id="gate-run" type="button">Start South Passage · 3 spans</button></div>
     <label class="scene-select" for="scene-camera">Camera</label>
     <select id="scene-camera">
       <option value="cockpit">Cockpit</option>
@@ -54,6 +55,10 @@
       <option value="front">Head-on tracking</option>
       <option value="high">High wide</option>
     </select>
+    <div id="pilot-field">
+      <div class="scene-readout"><label for="pilot-angle">Cockpit lens</label><output id="angle-value">Wide</output></div>
+      <input type="range" id="pilot-angle" min="58" max="88" step="1" value="74" aria-label="Landscape vertical field of view">
+    </div>
     <div id="scene-lens-field" hidden>
       <label class="scene-select" for="scene-lens">Exterior lens</label>
       <select id="scene-lens">
@@ -65,6 +70,17 @@
         <option value="85">85 mm</option>
       </select>
     </div>
+    <label class="scene-select" for="sampling">Cockpit anti-aliasing</label>
+    <select id="sampling">
+      <option value="standard">Standard</option>
+      <option value="temporal">Temporal · experimental</option>
+    </select>
+    <label class="scene-select" for="weather">Weather</label>
+    <select id="weather">
+      <option value="0">Clear</option>
+      <option value="1" selected>Passing dust fronts</option>
+      <option value="2">Sandstorm</option>
+    </select>
     <label class="scene-select" for="scene-time">Time of day</label>
     <select id="scene-time">
       <option value="dawn">Dawn</option>
