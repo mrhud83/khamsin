@@ -118,8 +118,8 @@ export class Mfd {
   }
   update(dt, s) {
     this.t += dt; if (this.t < 0.12) return; this.t = 0;
-    const g = this.g, W = 384, H = 216, am = '#ffb648', dim = '#7a4f14';
-    g.fillStyle = '#0a0603'; g.fillRect(0, 0, W, H);
+    const g = this.g, W = 384, H = 216, am = '#f4c47a', dim = '#996337';
+    g.fillStyle = '#100b06'; g.fillRect(0, 0, W, H);
     g.strokeStyle = dim; g.lineWidth = 1;
     // plan view: citadel footprint rotated to heading-up
     g.save(); g.translate(120, 118); g.rotate(s.heading);
@@ -127,28 +127,35 @@ export class Mfd {
     g.strokeStyle = am;
     for (const [x, z, hx, hz] of Mfd.solids) g.strokeRect((x - hx) * k, (z - hz) * k, hx * 2 * k, hz * 2 * k);
     // Heading-up traffic, limited to the outer 2.67 km ring.
-    g.fillStyle = '#ff6745';
+    g.fillStyle = '#ff7951';
     for (const e of s.raiders) {
       if (e.state !== 'fly' || Math.hypot(e.pos.x-s.x, e.pos.z-s.z)*k > 80) continue;
       g.beginPath(); g.arc(e.pos.x*k, e.pos.z*k, 4, 0, Math.PI*2); g.fill();
     }
     g.restore();
-    g.fillStyle = '#0a0603'; g.fillRect(232, 0, 152, H);
+    g.fillStyle = '#100b06'; g.fillRect(232, 0, 152, H);
     g.strokeStyle = dim; g.beginPath(); g.moveTo(232, 0); g.lineTo(232, H); g.stroke();
     // range rings and own-ship mark
     g.strokeStyle = dim; for (const r of [40, 80]) { g.beginPath(); g.arc(120, 118, r, 0, 7); g.stroke(); }
     g.strokeStyle = am; g.lineWidth = 2; g.beginPath(); g.moveTo(120, 106); g.lineTo(112, 128); g.lineTo(120, 122); g.lineTo(128, 128); g.closePath(); g.stroke();
-    g.fillStyle = am; g.font = '600 15px "Courier New", monospace'; g.textAlign = 'left';
+    g.fillStyle = am; g.font = '500 16px monospace'; g.textAlign = 'left';
     const hd = ((s.headingDeg % 360) + 360) % 360;
     g.fillText('HDG ' + String(Math.round(hd)).padStart(3, '0'), 244, 26);
     g.fillText('ALT ' + String(Math.round(s.alt)).padStart(4, ' '), 244, 52);
     g.fillText('AGL ' + String(Math.round(s.agl)).padStart(4, ' '), 244, 78);
     g.fillText('IAS ' + String(Math.round(s.speed)).padStart(4, ' '), 244, 104);
     g.fillText('BEAT ' + s.beat.toFixed(1), 244, 130);
-    g.fillStyle = s.terrainAlert ? '#ff5a3a' : s.brake > 0.2 ? am : s.charge || s.surge ? '#99f4cd' : dim;
+    g.fillStyle = s.terrainAlert ? '#ff5a3a' : s.brake > 0.2 ? am : s.charge || s.surge ? '#ffdf9a' : dim;
     g.fillText(s.terrainAlert ? 'PULL UP' : s.brake > 0.2 ? 'BRAKE' : s.surge ? 'SURGE' : s.charge >= 1 ? 'DASH READY' :
       s.charge ? 'SKIM ' + Math.floor(s.charge * 100) + '%' : 'TERRAIN', 244, 164);
     g.fillStyle = s.assist ? am : dim; g.fillText('STAB ' + (s.assist ? 'ON' : 'OFF'), 244, 190);
+    // Bearing marks on the outer ring of the cockpit repeater.
+    g.save();g.translate(120,118);g.fillStyle=am;
+    for(let i=0;i<24;i++){
+      g.fillRect(-1,-80,2,i%6===0?8:3);
+      g.rotate(Math.PI/12);
+    }
+    g.restore();
     // heading tape
     g.fillStyle = am; g.font = '11px "Courier New", monospace'; g.textAlign = 'center';
     for (let d = -40; d <= 40; d += 10) { const v = Math.round((hd + d) / 10) * 10; const x = 120 + (v - hd) * 2.4; if (x > 14 && x < 226) { g.fillRect(x, 14, 1, 6); g.fillText(String(((v % 360) + 360) % 360 / 10 | 0).padStart(2, '0'), x, 11); } }

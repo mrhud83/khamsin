@@ -63,15 +63,23 @@ export class Recorder {
     g.drawImage(this.canvas, 0, 0, W, H);
     if (this.hud.width) g.drawImage(this.hud, 0, 0, W, H);
     const cb = this.combat; if (!cb || !cb.started) return;
-    // the health bar and score are page elements, not canvas: draw them where and as they appear on screen
-    const u = W / innerWidth, x = 16 * u, y = 16 * u, w = (innerWidth <= 640 ? 88 : 116) * u, h = 4 * u, hp = Math.max(0, Math.min(100, cb.health)) / 100;
-    g.save();
-    g.fillStyle = 'rgba(18,14,10,.55)'; g.fillRect(x, y, w, h);
-    g.strokeStyle = 'rgba(246,236,214,.28)'; g.lineWidth = u; g.strokeRect(x - u / 2, y - u / 2, w + u, h + u);
-    g.fillStyle = hp < 0.3 ? '#ff3b22' : '#e9dcc0'; g.fillRect(x, y, w * hp, h);
-    g.font = `500 ${Math.round(10.5 * u)}px system-ui, sans-serif`; g.textBaseline = 'middle';
-    g.fillStyle = 'rgba(246,236,214,.86)'; g.shadowColor = 'rgba(0,0,0,.7)'; g.shadowBlur = 4 * u;
-    g.fillText(`W${Math.max(1, cb.wave)}  ·  ${cb.kills}  down`, x + w + 12 * u, y + h / 2);
+    // Mirror the segmented hull indicator. The objective clock is in the HUD.
+    const u=W/innerWidth, objective=cb.sortie && cb.sortie.id!=='endless';
+    const w=innerWidth<=600?(objective?48:62):100;
+    const hp=Math.min(1,Math.max(0,cb.health/100));
+    g.save();g.scale(u,u);g.translate(16,14);
+    g.shadowColor='#100c08';g.shadowBlur=4*u;
+    g.fillStyle='#fff2d9';g.font='10px Arial,sans-serif';
+    g.fillText('H U L L',0,9);
+    for(let i=0;i<10;i++){
+      g.fillStyle='#19130cb3';g.fillRect(i*w/10,17,w*.08,5);
+      g.fillStyle=hp<.3?'#ff7750':'#fff2d9';
+      g.fillRect(i*w/10,17,w*.08*Math.min(1,Math.max(0,hp*10-i)),5);
+    }
+    if(!objective){
+      g.fillStyle='#fff2d9';g.font='11px monospace';
+      g.fillText(`W${Math.max(1,cb.wave)}  ·  ${cb.kills} DOWN`,w+8,14);
+    }
     g.restore();
   }
 

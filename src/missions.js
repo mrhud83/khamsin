@@ -132,17 +132,29 @@ export class Sortie {
     if(this.done||this.id==='endless'||c.downed)return;
     const f=c.flight;
     g.save();
-    g.translate(W/2,Math.max(36,H*0.073));
-    g.font='600 12px system-ui'; g.textAlign='center';
-    g.shadowColor='#150d06';g.shadowBlur=4;
-    g.fillStyle=this.left<=6?'#ff9e76':'#ffedc4';
-    g.fillText(this.label+'   /   '+this.left.toFixed(1)+' s',0,0);
-    g.font='11px system-ui';g.fillStyle='#fff5df';
-    const readout=this.id==='evade'?Math.min(10,this.hold).toFixed(1)+' / 10 s    ':'';
-    g.fillText(readout+Math.round(f.agl)+' m AGL    '+Math.round(this.id==='evade'?Math.hypot(f.vel.x,f.vel.z):f.speed)+' m/s',0,17);
+    const narrow=W<560, y=H<490?24:Math.max(34,Math.min(56,H*.057));
+    g.translate(W/2,y);
+    g.textAlign='center';
+    g.shadowColor='rgba(10,7,4,.96)';g.shadowBlur=4;
+    g.font='500 '+(narrow?10:12)+'px Arial,sans-serif';
+    if('letterSpacing' in g)g.letterSpacing=narrow?'0.45px':'1.2px';
+    g.fillStyle='#fff3d8';
+    g.fillText(this.label.toUpperCase(),0,0,Math.min(320,W-132));
+    if('letterSpacing' in g)g.letterSpacing='0px';
+    // A fixed central clock keeps the readout steady as the numbers change.
+    g.font=(narrow?'10':'11')+'px monospace';
+    const offset=narrow?73:88;
+    const speed=this.id==='evade'?Math.hypot(f.vel.x,f.vel.z):f.speed;
+    g.fillText(Math.round(f.agl)+' M AGL',-offset,17);
+    g.fillText(Math.round(speed)+' M/S',offset,17);
+    g.fillStyle=this.left<=6?'#ff936c':'#ffda98';
+    g.fillText(this.left.toFixed(1)+' S',0,17);
+    for(const side of [-1,1])g.fillRect(side*offset*.5,12,2,2);
     if(this.progress!=null){
-      g.fillStyle='#33291f99';g.fillRect(-62,23,124,3);
-      g.fillStyle='#ffd68c';g.fillRect(-62,23,124*Math.min(1,this.progress),3);
+      const w=offset*2+18;
+      g.fillStyle='#271c10aa';g.fillRect(-w/2,24,w,2);
+      g.fillStyle='#ffd68c';g.fillRect(-w/2,24,w*Math.min(1,this.progress),2);
+      if(this.id==='evade')g.fillText(Math.min(10,this.hold).toFixed(1)+' / 10 S',0,39);
     }
     g.restore();
     if(!this.zone||c.runGate>=0||this.rescued)return;
@@ -159,11 +171,11 @@ export class Sortie {
     const front=v.z<1 && v.z>=-1;
     const dx=v.x*W/2,dy=-v.y*H/2;
     g.save(); g.translate(W/2,H/2);
-    g.strokeStyle=g.fillStyle='#ffda8c';g.lineWidth=2;
+    g.strokeStyle=g.fillStyle='#ffda8c';g.lineWidth=1.4;
     g.shadowColor='#150d06';g.shadowBlur=3;
     if(front && Math.abs(dx)<W*.43 && Math.abs(dy)<H*.38){
       g.translate(dx,dy);g.beginPath();g.arc(0,0,14,0,Math.PI*2);g.stroke();
-      g.font='600 11px system-ui';g.textAlign='center';
+      g.font='11px monospace';g.textAlign='center';
       g.fillText(Math.round(this.range)+' m',0,31);
     }else if(this.range>this.radius){
       g.rotate(Math.atan2(front?dy:-dy,front?dx:-dx));

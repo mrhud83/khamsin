@@ -492,7 +492,7 @@ export class Combat {
           g.save(); g.translate(sx(v),sy(v)); g.strokeStyle='rgba(255,229,160,0.85)';
           g.lineWidth=1.5; g.beginPath(); g.moveTo(-16,-6); g.lineTo(-16,5); g.lineTo(-10,5);
           g.moveTo(16,-6); g.lineTo(16,5); g.lineTo(10,5); g.stroke();
-          g.fillStyle='#ffe8be';g.font='600 10px system-ui';g.textAlign='center';
+          g.fillStyle='#ffe8be';g.font='11px monospace';g.textAlign='center';
           g.shadowColor='#251604';g.shadowBlur=3;
           g.fillText(Math.round(Math.hypot(fl.pos.x-gate.x,fl.pos.z-gate.z))+' m',0,21);g.restore();
         }
@@ -500,10 +500,11 @@ export class Combat {
       // The cue stays clear of the targeting diamond and is included in recordings.
       if (fl.charge > 0 || fl.surge > 0 || fl.terrainAlert > 0) {
         g.save();
-        g.translate(W/2, H*0.23);
-        g.textAlign = 'center'; g.font = '600 11px system-ui';
+        g.translate(W/2, Math.max(102,H*0.205));
+        g.textAlign = 'center'; g.font = '500 11px Arial,sans-serif';
+        if('letterSpacing' in g)g.letterSpacing='2px';
         g.shadowColor = '#160e07'; g.shadowBlur = 4;
-        g.fillStyle = fl.terrainAlert ? '#ffad70' : '#d3fff1';
+        g.fillStyle = fl.terrainAlert ? '#ffad70' : '#ffe2a4';
         const cue = fl.terrainAlert ? 'PULL UP' : fl.surge ? 'SURGE' :
           fl.charge >= 1 ? (this.coarse ? 'DASH READY' : 'SHIFT READY') : 'SKIM';
         g.fillText(cue, 0, 0);
@@ -520,8 +521,8 @@ export class Combat {
       else proj(eye.clone().addScaledVector(fwd, 450), v);
       if ((!this.sortie || this.sortie.spec.armed) && v.z < 1 && Math.abs(v.x) < 1.1 && Math.abs(v.y) < 1.1) {
         const x = sx(v), y = sy(v);
-        g.strokeStyle = 'rgba(255,236,200,0.85)'; g.lineWidth = 1.5;
-        g.beginPath(); for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + Math.PI / 4; g.moveTo(x + Math.cos(a - 0.5) * 13, y + Math.sin(a - 0.5) * 13); g.arc(x, y, 13, a - 0.5, a + 0.5); } g.stroke();
+        g.strokeStyle = 'rgba(255,243,216,0.94)'; g.lineWidth = 1.5;
+        g.beginPath(); for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + Math.PI / 4; g.moveTo(x + Math.cos(a - 0.39) * 13, y + Math.sin(a - 0.39) * 13); g.arc(x, y, 13, a - 0.39, a + 0.39); } g.stroke();
         g.fillStyle = 'rgba(255,236,200,0.9)'; g.fillRect(x - 1, y - 1, 2, 2);
         if (this.hitMark > 0) {
           g.strokeStyle = `rgba(255,120,80,${this.hitMark})`; g.lineWidth = 2; g.beginPath();
@@ -545,11 +546,11 @@ export class Combat {
         const x = sx(v), y = sy(v);
         const s = clamp(1400 / dist * 6, 9, 30);
         if(command) {
-          g.save(); g.fillStyle='#ffdd87'; g.font='bold 10px system-ui';
+          g.save(); g.fillStyle='#ffdd87'; g.font='600 10px Arial,sans-serif';
           g.shadowBlur=4; g.shadowColor='#120d04'; g.textAlign='center';
           g.fillText('COMMAND',x,y-s-6); g.restore();
         }
-        g.strokeStyle = command ? '#ffdb77' : isT ? 'rgba(255,84,52,0.95)' : 'rgba(255,96,64,0.6)'; g.lineWidth = isT ? 1.8 : 1.2;
+        g.strokeStyle = command ? '#ffdb77' : isT ? 'rgba(255,166,93,0.98)' : 'rgba(251,126,85,0.8)'; g.lineWidth = isT ? 1.8 : 1.2;
         g.beginPath();
         for (const [a, b] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) { g.moveTo(x + a * s, y + b * s * 0.55); g.lineTo(x + a * s, y + b * s); g.lineTo(x + a * s * 0.55, y + b * s); }
         g.stroke();
@@ -558,7 +559,7 @@ export class Combat {
           const lp = this.leadPoint(e, this._e.copy(EYE_LOCAL).applyQuaternion(fl.quat).add(fl.pos), MG.speed, new THREE.Vector3());
           proj(lp, v);
           if (v.z < 1) { const lx = sx(v), ly = sy(v); g.fillStyle = 'rgba(255,90,60,0.9)'; g.beginPath(); g.moveTo(lx, ly - 4); g.lineTo(lx + 4, ly); g.lineTo(lx, ly + 4); g.lineTo(lx - 4, ly); g.closePath(); g.fill(); }
-          g.fillStyle = 'rgba(255,200,170,0.85)'; g.font = '600 10px system-ui, sans-serif'; g.textAlign = 'left';
+          g.fillStyle = 'rgba(255,200,170,0.85)'; g.font = '11px monospace'; g.textAlign = 'left';
           g.fillText(`${Math.round(dist)} m`, x + s + 4, y + 3);
         }
       } else if (dist < 1600) {
@@ -567,7 +568,7 @@ export class Combat {
         const a = Math.atan2(dy * H, dx * W);
         const x = cx + Math.cos(a) * rad, y = cy + Math.sin(a) * rad;
         const al = clamp(1.2 - dist / 1600, 0.25, 0.95);
-        g.save(); g.translate(x, y); g.rotate(a); g.fillStyle = command ? "#ffdb77" : `rgba(255,86,56,${al})`;
+        g.save(); g.translate(x, y); g.rotate(a); g.fillStyle = command ? "#ffdb77" : `rgba(255,139,85,${al})`;
         g.beginPath(); g.moveTo(9, 0); g.lineTo(-4, -6); g.lineTo(-1, 0); g.lineTo(-4, 6); g.closePath(); g.fill(); g.restore();
       }
     }

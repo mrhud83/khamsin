@@ -12,10 +12,24 @@
 <canvas id="hudc"></canvas>
 <div id="intro">
   <div class="card">
-    <p class="kicker">Citadel flight command</p>
-    <h1>Khamsin</h1>
+    <header class="brand">
+      <h1 aria-label="Khamsin">
+        <svg viewBox="0 0 586 70" fill="none" stroke="currentColor" stroke-width="3.6" aria-hidden="true">
+          <path d="M3 3V67M56 3 14 35 56 67M97 3V67M151 3V67M97 35H151M188 67 221 5 254 67M292 67V6L323 46 354 6V67M448 13C437 0 395 -1 395 20C395 40 449 28 449 50C449 71 406 71 393 57M491 20V67M531 67V5L583 65V3"/>
+          <circle cx="491" cy="7" r="5" fill="currentColor" stroke="none"/>
+          <path d="M210 50H232" stroke-width="1.7"/>
+        </svg>
+      </h1>
+      <div class="brand-line"><i></i>Ornithopter flight<i></i></div>
+    </header>
+    <div class="section-title">Select mission <span id="progress"></span></div>
     <div id="sorties" role="group" aria-label="Select a mission"></div>
     <p id="brief" aria-live="polite"></p>
+    <div class="launch">
+      <div id="loading"><div class="track"><div id="bar"></div></div><p id="stage">Starting</p></div>
+      <button id="begin" class="hide">Launch mission <svg viewBox="0 0 40 12" aria-hidden="true"><path d="M0 6h38L30 1m8 5-8 5"/></svg></button>
+    </div>
+    <span id="record"></span>
     <details class="flight-help"><summary>Flight controls</summary>
     <p class="touch-help">Use the stick to pitch and bank. Drag the glass to look around. Hold Dash to accelerate or Brake to slow. Hold Guns and drag to aim.</p>
     <div class="keys">
@@ -29,17 +43,19 @@
       <div><b>C · G</b><span>camera · options</span></div>
     </div>
     </details>
-    <div id="loading"><div class="track"><div id="bar"></div></div><p id="stage">Starting</p></div>
-    <button id="begin" class="hide">Launch mission</button><span id="record"></span>
   </div>
 </div>
 <div id="status" class="hide" aria-live="polite">
-  <div id="hp" title="Hull"><i id="hpFill"></i></div>
+  <div class="hull">Hull<div id="hp" title="Hull"><i id="hpFill"></i></div></div>
   <span id="waveLbl">W1</span><span class="sep">·</span><span id="kills">0</span><span class="unit">down</span>
 </div>
 <div id="banner" role="status"></div>
 <div id="over" class="hide">
   <div class="card">
+    <svg class="seal" viewBox="0 0 110 54" aria-hidden="true">
+      <circle cx="55" cy="27" r="25"/><path d="M0 27H110M13 21H34M76 21H97M38 27A17 17 0 0 1 72 27" />
+      <circle cx="55" cy="27" r="5" fill="currentColor"/>
+    </svg>
     <p id="result" class="kicker">Shot down</p>
     <p id="overStats"></p>
     <p id="resultDetail"></p>
@@ -48,11 +64,12 @@
 </div>
 <div id="scene-controls" class="hide">
   <button id="scene-toggle" type="button" aria-expanded="false" aria-controls="scene-panel" aria-label="Options" title="Options (G)">
-    <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.6 7.6 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7.4 7.4 0 0 0-1.7-1L15 3.5h-4l-.4 2.5a7.4 7.4 0 0 0-1.7 1l-2.4-1-2 3.4L6.6 11a7.6 7.6 0 0 0 0 2l-2 1.6 2 3.4 2.4-1a7.4 7.4 0 0 0 1.7 1l.3 2.5h4l.4-2.5a7.4 7.4 0 0 0 1.7-1l2.4 1 2-3.4zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></svg>
+    <svg viewBox="0 0 26 24" aria-hidden="true"><path d="M1 5H8m5 0h12M1 12H16m5 0h4M1 19H5m5 0h15"/><circle cx="10.5" cy="5" r="2.5"/><circle cx="18.5" cy="12" r="2.5"/><circle cx="7.5" cy="19" r="2.5"/></svg>
   </button>
   <section id="scene-panel" aria-label="Options" hidden>
+    <h2>Flight settings</h2>
     <div class="scene-row"><button id="gate-run" type="button">Choose mission</button></div>
-    <label class="scene-select" for="scene-camera">Camera</label>
+    <h3>01 &nbsp; Optics</h3><label class="scene-select" for="scene-camera">Camera</label>
     <select id="scene-camera">
       <option value="cockpit">Cockpit</option>
       <option value="chase">Chase</option>
@@ -86,7 +103,7 @@
       <option value="standard">Standard</option>
       <option value="temporal">Temporal · experimental</option>
     </select>
-    <label class="scene-select" for="weather">Weather</label>
+    <h3>02 &nbsp; Atmosphere</h3><label class="scene-select" for="weather">Weather</label>
     <select id="weather">
       <option value="0">Clear</option>
       <option value="1" selected>Passing dust fronts</option>
@@ -106,8 +123,8 @@
     <div class="scene-readout"><label for="scene-exposure">Exposure</label><output id="scene-exposure-value" for="scene-exposure">0.0 EV</output></div>
     <input id="scene-exposure" type="range" min="-2" max="2" step="0.1" value="0">
     <div class="scene-rec">
-      <span class="scene-select">Record</span>
-      <p>Films what you fly, with the gunsight and sound, until you tap REC or press P. The video then saves itself.</p>
+      <h3>03 &nbsp; Capture</h3>
+      <p>Includes flight audio and instruments. Tap REC or press P to stop and save.</p>
       <div class="scene-row"><button id="recBtn" type="button">Record video</button><button id="recSave" type="button" hidden>Save last video</button></div>
       <p id="recNote" aria-live="polite"></p>
     </div>
@@ -117,14 +134,14 @@
     </details>
   </section>
 </div>
-<button id="recdot" type="button" aria-label="Stop recording"><i></i>REC · tap to stop</button>
+<button id="recdot" type="button" aria-label="Stop recording"><i></i>REC &nbsp; / &nbsp; Stop</button>
 <div id="fire" class="hide">
-  <button id="bCannon" type="button" aria-label="Cannon"><span>Cannon</span></button>
-  <button id="bGun" type="button" aria-label="Machine gun"><span>Guns</span></button>
+  <button id="bCannon" type="button" aria-label="Cannon"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3 29 16 16 29 3 16Z"/><circle cx="16" cy="16" r="4"/></svg><span>Cannon</span></button>
+  <button id="bGun" type="button" aria-label="Machine gun"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="11"/><path d="M16 0V10M16 22V32M0 16H10M22 16H32"/><circle cx="16" cy="16" r="1.8" fill="currentColor"/></svg><span>Guns</span></button>
 </div>
 <div id="touchui">
   <div id="stick"><div id="knob"></div></div>
-  <div id="btns"><button id="bUp">Up</button><button id="bBoost">Dash</button><button id="bDown">Down</button><button id="bBrake">Brake</button></div>
+  <div id="btns"><button id="bUp"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 15 10 8 17 15"/></svg>Up</button><button id="bBoost"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5 9 10 3 15M10 5 16 10 10 15"/></svg>Dash</button><button id="bDown"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6 10 13 17 6"/></svg>Down</button><button id="bBrake"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 4V16M13 4V16"/></svg>Brake</button></div>
 </div>
 <script type="module" src="./src/main.js"></script>
 </body>

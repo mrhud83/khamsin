@@ -227,10 +227,18 @@ const weather = $('weather');
 const tmpV = new THREE.Vector3(), tmpV2 = new THREE.Vector3(), tmpQ = new THREE.Quaternion(), tmpE = new THREE.Euler();
 
 let selected=sorties[0];
+// Each insignia describes the manoeuvre through the same 36-unit aperture.
+const insignia={
+  race:'M3 26H33M6 23V16A12 12 0 0 1 30 16V23M11 23V16A7 7 0 0 1 25 16V23M18 33V16M14 20L18 16L22 20',
+  evade:'M3 16Q18 1 33 16Q18 31 3 16ZM14 16A4 4 0 1 0 22 16A4 4 0 1 0 14 16M7 31L29 3',
+  strike:'M18 3L33 18L18 33L3 18ZM18 10V1M18 26V35M10 18H1M26 18H35M14 18L18 14L22 18L18 22Z',
+  rescue:'M3 27H33M8 31H28M12 17A6 6 0 1 1 24 17A6 6 0 0 1 12 17M18 3V11M8 8A14 14 0 0 0 5 22M28 8A14 14 0 0 1 31 22',
+  endless:'M3 27L18 5L33 27L18 21ZM3 17L18 11L33 17M18 21V33M10 28L18 25L26 28'
+};
 const missionButtons=sorties.map((spec,i)=>{
   const button=document.createElement('button');
   button.type='button';
-  button.innerHTML='<small>0'+(i+1)+'</small><strong>'+spec.name+'</strong><span>'+spec.role+'</span>';
+  button.innerHTML='<small></small><svg viewBox="0 0 36 36" aria-hidden="true"><path d="'+insignia[spec.id]+'"/></svg><strong>'+spec.name+'</strong><span>'+spec.role+'</span><i></i>';
   button.onclick=()=>selectMission(spec);
   $('sorties').append(button);
   return button;
@@ -245,6 +253,7 @@ function selectMission(spec){
   });
   $('brief').textContent=coarse?spec.brief:spec.brief.replace('Hold Dash','Hold Shift')
     .replace('brake below','hold B to brake below').replace('Hover over','Use B to slow. Hover over');
+  $('progress').textContent=sorties.filter(s=>s.limit&&best(s.id)).length+' / 4 cleared';
   const record=best(spec.id);
   $('record').textContent=record?'Best flight  '+record.toFixed(2)+' s':'';
 }
@@ -255,6 +264,7 @@ function chooseMission(){
   started=false;
   combat.started=false;
   combat.reset(); respawn(); setView('chase');
+  look.tyaw=look.yaw=2.5; look.tpitch=look.pitch=0.16;
   document.body.classList.remove('objective');
   for(const id of ['status','fire','scene-controls'])$(id).classList.add('hide');
   $('intro').classList.remove('gone'); $('intro').inert=false;
@@ -495,10 +505,16 @@ function placeCameras(dt) {
     tmpV.set(Math.sin(yaw) * Math.cos(pit), Math.sin(pit), Math.cos(yaw) * Math.cos(pit)).multiplyScalar(chaseDist * shot.distance);
     camC.position.copy(flight.pos).add(tmpV); camC.position.y += 2.0;
     const g = world.groundHeight(camC.position.x, camC.position.z) + 2.5; if (camC.position.y < g) camC.position.y = g;
-    tmpV2.copy(flight.pos); tmpV2.y += 1.2; camC.up.set(0, 1, 0); camC.lookAt(tmpV2);
+    tmpV2.copy(flight.pos); tmpV2.y += 1.2;
+    // Leave clear space on the left for the mission board on wide screens.
+    if(!started && camC.aspect>1.18){
+      const shift=Math.min(8.4, (camC.aspect-1.18)*17);
+      tmpV2.x-=Math.cos(yaw)*shift;
+      tmpV2.z+=Math.sin(yaw)*shift;
+    } camC.up.set(0, 1, 0); camC.lookAt(tmpV2);
     const portraitFov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(shot.fov / 2)) / camC.aspect));
     camC.fov = Math.max(shot.fov + Math.min(10, sp * 0.08), Math.min(88, portraitFov));
-    if (lensSelect.value !== 'auto') {
+    if (started && lensSelect.value !== 'auto') {
       // Super 35 active gate. Portrait uses the full gate height, then crops its sides.
       const gateHeight = 24.9 / Math.max(1, camC.aspect);
       camC.fov = THREE.MathUtils.radToDeg(2 * Math.atan(gateHeight / (2 * Number(lensSelect.value))));
