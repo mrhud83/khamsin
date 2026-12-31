@@ -83,7 +83,7 @@ export class Post {
         vec3 col = texelFetch(t,ivec2(gl_FragCoord.xy),0).rgb;
         vec3 bl = texture(bloom, uv).rgb;
         vec3 halo = texture(halation, uv).rgb;
-        col += bl * vec3(0.235, 0.216, 0.193);
+        col += bl * vec3(0.275, 0.248, 0.207);
         col += max(halo - bl*0.48, 0.0) * vec3(0.14, 0.075, 0.039);
         // The flare responds to actual bright pixels at the projected sun,
         // so architecture and canopy frames cut the source as it moves.
@@ -115,8 +115,8 @@ export class Post {
         col *= shadowContrast;
         l0 *= shadowContrast;
         float shoulder = smoothstep(0.55, 0.96, l0);
-        col = mix(col, vec3(l0), 0.15 + shoulder*0.37);
-        col *= mix(vec3(0.89, 0.975, 1.12), vec3(1.015, 1.0, 0.982), smoothstep(0.025, 0.51, l0));
+        col = mix(col, vec3(l0), 0.22 + shoulder*0.42);
+        col *= mix(vec3(0.968, 0.979, 1.016), vec3(1.015, 1.0, 0.982), smoothstep(0.025, 0.51, l0));
         col = pow(max(col,vec3(0.0)), vec3(1.0/2.2));
         float lum = dot(col, vec3(0.3, 0.59, 0.11));
         col += (h(gl_FragCoord.xy) - 0.5)*0.0035*(1.0 - 0.7*lum);

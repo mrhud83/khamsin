@@ -35,6 +35,7 @@ jobs:
             assert.equal(await page.locator('#begin,#intro h1').count(),0);
             assert.equal(await page.evaluate(() => __combat.sortie.id),'endless');
             for (const name of ['pilot','side','third']) {
+              if(name==='third') await page.setViewportSize({width:800,height:450});
               await page.evaluate(again => {
                 if (again) {__combat.flight.crash(); __step(1);}
                 __shot({view:'cockpit',frames:1});
