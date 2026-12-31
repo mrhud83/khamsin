@@ -6,7 +6,7 @@ import { loadCitadel, HM_HALF, HM_CX, HM_CZ } from './citadel.js';
 
 export const TIME_OF_DAY = {
   dawn: { direction: [0.94, 0.22, 0.27], color: [4.3, 2.74, 1.63], daylight: 0.09 },
-  noon: { direction: [0.42, 0.84, 0.35], color: [3.73, 3.52, 3.13], daylight: 1.0 },
+  noon: { direction: [-0.57, 0.81, 0.17], color: [3.65, 3.29, 2.80], daylight: 1.0 },
   afternoon: { direction: [-0.71, 0.59, 0.38], color: [3.91, 3.14, 2.18], daylight: 0.45 },
   // Cross-light the south facade from the west, above the canyon rim.
   rim: { direction: [-0.83, 0.34, 0.44], color: [4.55, 3.30, 2.13], daylight: 0.19 },
