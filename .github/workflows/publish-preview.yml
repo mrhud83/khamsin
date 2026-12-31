@@ -32,7 +32,7 @@ jobs:
       - name: Build dedicated fighter entry alongside the simulator
         uses: actions/checkout@v4
         with:
-          ref: 9ec1d74d6b50b9ffd3bcc5792b66571e1fa81bd4
+          ref: 1760cfee0648f2c99fc4819c5cf1a2299e940915
           path: fighter-source
           persist-credentials: false
       - name: Assemble both entries with shared terrain and textures
@@ -61,7 +61,7 @@ jobs:
             await page.addInitScript(() => { window.__hold=true; });
             await page.goto('http://localhost:5173/fighter.html');
             await page.waitForFunction(() => window.__ready, null, {timeout:360000});
-            await page.evaluate(() => document.querySelector('#begin').click());
+            assert.equal(await page.locator('#begin,#intro h1').count(),0);
             assert.equal(await page.evaluate(() => __combat.sortie.id),'endless');
             const frame = await page.evaluate(() => __shot({view:'cockpit',frames:2}));
             writeFileSync('../fighter-check.jpg', Buffer.from(frame.split(',')[1], 'base64'));
@@ -84,14 +84,38 @@ jobs:
             const controls = await page.evaluate(() => {
               const pad = document.querySelector('#stick');
               const rect = pad.getBoundingClientRect();
-              function move(type, y) {
-                const t = new Touch({identifier:1,target:pad,clientX:rect.left+rect.width/2,clientY:rect.top+rect.height*(1+y)/2});
+              function move(type, y, x=0) {
+                const t = new Touch({identifier:1,target:pad,clientX:rect.left+rect.width*(1+x)/2,clientY:rect.top+rect.height*(1+y)/2});
                 pad.dispatchEvent(new TouchEvent(type,{changedTouches:[t],cancelable:true}));
                 __step(1);
                 return __combat.flight.dashHeld;
               }
               const dash = [move('touchstart',0),move('touchmove',-0.6),move('touchmove',-1),
                 move('touchmove',-0.85),move('touchend',0)];
+              const flight = __combat.flight;
+              const startY = flight.pos.y;
+              const startSpeed = flight.speed;
+              move('touchstart', -0.58);
+              __step(55);
+              const cruiseSpeed = flight.speed;
+              const cruiseY = flight.pos.y;
+              move('touchmove', -1);
+              __step(45);
+              const dashSpeed = flight.speed;
+              const dashY = flight.pos.y;
+              const heading = flight.heading;
+              move('touchmove',-0.3,0.84);
+              __step(35);
+              const right = flight.heading;
+              move('touchmove',-0.3,-0.84);
+              __step(60);
+              const left = flight.heading;
+              move('touchend',0);
+              if (Math.abs(cruiseY-startY)>0.05 || Math.abs(dashY-startY)>0.05 ||
+                  cruiseSpeed <= startSpeed || dashSpeed <= cruiseSpeed ||
+                  right >= heading-0.04 || left <= right+0.04) {
+                throw Error(JSON.stringify({startY,cruiseY,dashY,startSpeed,cruiseSpeed,dashSpeed,heading,right,left}));
+              }
               __step(370);
               const visible = ['stick','bGun','bCannon','bBrake'].every(id=>{
                 const element = document.getElementById(id);
