@@ -4,18 +4,18 @@ import { MeshBVH } from 'three-mesh-bvh';
 import { buildAtlas, buildGlassDirt, Mfd, DIALS } from './instruments.js';
 import { SURFACE_SAMPLING } from './surface-sampling.js';
 
-// Cabin coordinates: floor at y = 0, pilot eye at (0, 1.205, -0.045), nose toward -z. Metres.
+// Cabin coordinates: floor at y = 0, pilot eye at (0, 1.495, -0.26), nose toward -z. Metres.
 const BODY_OFFSET = v3(0, -1.0, -3.0);
-export const EYE_LOCAL = v3(0, 1.205, -0.045).add(BODY_OFFSET);
+export const EYE_LOCAL = v3(0, 1.495, -0.26).add(BODY_OFFSET);
 
 const RINGS = [
   { z: 1.0, a: [1.22, 0.52], b: [1.20, 1.50], c: [0.62, 1.92], ch: [1.12, 0.12], k: [0.55, -0.30], fl: 1.02 },
   { z: -0.45, a: [0.88, 0.23], b: [1.17, 1.41], c: [0.74, 2.04], ch: [0.84, 0.10], k: [0.51, -0.30], fl: 0.77 },
-  { z: -1.65, a: [0.79, 0.19], b: [1.023, 1.17], c: [0.71, 2.018], roof: -1.08, ch: [0.68, 0.105], k: [0.36, -0.23], fl: 0.64 },
-  { z: -2.59, a: [0.64, 0.21], b: [0.802, 0.92], c: [0.69, 2.003], roof: -1.52, cheek: -2.31, ch: [0.59, 0.115], k: [0.25, -0.14], fl: 0.55 },
+  { z: -1.65, a: [0.695, 0.17], b: [1.023, 1.02], c: [0.71, 2.018], roof: -1.08, ch: [0.68, 0.105], k: [0.36, -0.23], fl: 0.64 },
+  { z: -2.59, a: [0.46, 0.15], b: [0.802, 0.66], c: [0.69, 2.003], roof: -1.52, cheek: -2.31, ch: [0.425, 0.09], k: [0.25, -0.14], fl: 0.405 },
 ];
-const INSTRUMENT = { y: 0.708, z: -1.30, scale: 0.91 };
-const NOSE = { z: -3.32, brow: -1.94, lo: [0.414, 0.24], hi: [0.67, 1.989], k: [0.25, 0.015] };
+const INSTRUMENT = { y: 0.66, z: -1.30, scale: 0.69 };
+const NOSE = { z: -3.32, brow: -1.85, lo: [0.32, 0.175], hi: [0.53, 2.095], k: [0.25, 0.015] };
 const P = (r, key, s = 1) => v3(r[key][0] * s, r[key][1], (key === "c" ? r.roof : key === "b" ? r.cheek : null) ?? r.z);
 
 function loadSet(loader, name, aniso) {
@@ -484,7 +484,7 @@ export function buildAircraft(renderer, envCube, quality, sunDirection) {
     // Chine from the shoulder to the prow.
     for (const [a,b] of [[P(RINGS[1],'b',s),P(RINGS[2],'b',s)],
       [P(RINGS[2],'b',s),P(R3,'b',s)], [P(R3,'b',s),lo]]) {
-      strut(a,b,0.036,0.036);
+      strut(a,b,0.024,0.027);
     }
     strut(P(RINGS[1],'c',s),P(RINGS[2],'b',s),0.051,0.049);
     for (let i=0;i<3;i++) {
@@ -503,10 +503,10 @@ export function buildAircraft(renderer, envCube, quality, sunDirection) {
         0.044, 0.054, v3(-s*0.71, 0.70, 0), 0.006);
     }
     strut(P(R3, 'a', s), lo, 0.056, 0.05); strut(P(R3, 'c', s), hi, 0.062, 0.052);
-    strut(lo, hi, 0.056, 0.053);
+    strut(lo, hi, 0.037, 0.038);
     // Inner flange of the windscreen post: the seal sits between it and the pane.
-    const upper = hi.clone().lerp(lo, 0.026).add(v3(-s*0.029, 0, 0.033));
-    const lower = lo.clone().lerp(hi, 0.026).add(v3(-s*0.029, 0, 0.033));
+    const upper = hi.clone().lerp(lo, 0.026).add(v3(-s*0.019, 0, 0.022));
+    const lower = lo.clone().lerp(hi, 0.026).add(v3(-s*0.019, 0, 0.022));
     kit.beam('trim', lower, upper, 0.015, 0.014, v3(0, 0, 1), 0.003);
     for (const y of [0.13, 0.43, 0.74, 0.93]) {
       const fastener = lower.clone().lerp(upper, y).add(v3(0, 0, 0.008));
@@ -523,12 +523,12 @@ export function buildAircraft(renderer, envCube, quality, sunDirection) {
   }
   // roof lights and the windscreen itself
   // A single roof pane keeps both the overhead sightline and the seal continuous.
-  pane([P(RINGS[1], 'c', -1), P(RINGS[1], 'c', 1), v3(NOSE.hi[0], NOSE.hi[1], NOSE.brow), v3(-NOSE.hi[0], NOSE.hi[1], NOSE.brow)]);
-  pane([v3(-NOSE.lo[0], NOSE.lo[1], NOSE.z), v3(NOSE.lo[0], NOSE.lo[1], NOSE.z), v3(NOSE.hi[0], NOSE.hi[1], NOSE.brow), v3(-NOSE.hi[0], NOSE.hi[1], NOSE.brow)]);
+  pane([P(RINGS[1], 'c', -1), P(RINGS[1], 'c', 1), v3(NOSE.hi[0], NOSE.hi[1], NOSE.brow), v3(-NOSE.hi[0], NOSE.hi[1], NOSE.brow)], false);
+  pane([v3(-NOSE.lo[0], NOSE.lo[1], NOSE.z), v3(NOSE.lo[0], NOSE.lo[1], NOSE.z), v3(NOSE.hi[0], NOSE.hi[1], NOSE.brow), v3(-NOSE.hi[0], NOSE.hi[1], NOSE.brow)], false);
   for (const r of [RINGS[0], RINGS[1]]) strut(P(r, 'c', -1), P(r, 'c', 1), 0.135, 0.092);
   const browL = v3(-NOSE.hi[0], NOSE.hi[1], NOSE.brow);
   const browR = v3(NOSE.hi[0], NOSE.hi[1], NOSE.brow);
-  strut(browL, browR, 0.061, 0.052);
+  strut(browL, browR, 0.042, 0.038);
   kit.beam('trim', browL.clone().add(v3(0.017, -0.027, 0.036)),
     browR.clone().add(v3(-0.017, -0.027, 0.036)), 0.015, 0.011, v3(0, 0, 1), 0.003);
   strut(v3(-NOSE.lo[0], NOSE.lo[1], NOSE.z), v3(NOSE.lo[0], NOSE.lo[1], NOSE.z), 0.10, 0.085);
@@ -736,11 +736,11 @@ export function buildAircraft(renderer, envCube, quality, sunDirection) {
     // two rotary knobs
     for (const x of [-0.118, 0.118]) { kit.cyl('black', 0.014, 0.016, 0.018, x, -0.105, 0.094, Math.PI / 2, 0, 0, 14); kit.box('steel', 0.003, 0.012, 0.002, x, -0.099, 0.1035); }
   });
-  // Twin banks angled in toward the pilot. A gauge on each bank
+  // Stack the secondary banks beneath the main dials to clear the side glass. A gauge on each bank
   // reports wing sweep and brake load without a separate HUD.
   const bankNeedles = [];
   for (const side of [-1,1]) {
-    const bank = panelM.clone().multiply(M(side*0.426,-0.067,0.076,-0.15,-side*0.39,0));
+    const bank = panelM.clone().multiply(M(side*0.248,-0.323,0.041,-0.15,-side*0.29,0));
     kit.with(bank, () => {
       kit.box('frame',0.223,0.301,0.161,0,0,0,0,0,0,0.022);
       kit.box('panel',0.209,0.274,0.036,0,0,0.077,0,0,0,0.009);

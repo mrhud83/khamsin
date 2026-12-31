@@ -302,9 +302,8 @@ let chaseDist = 26;
 const chaseYaw = { v: 0 };
 const headOff = new THREE.Vector3(), headVel = new THREE.Vector3();
 let time = 0, cabinSun = 1, sunVis = 1;
-const cockpitLook = -0.139;
+const cockpitLook = -0.068;
 let inspect = 0;
-const pilotAngle = $('pilot-angle');
 const weather = $('weather');
 const tmpV = new THREE.Vector3(), tmpV2 = new THREE.Vector3(), tmpQ = new THREE.Quaternion(), tmpE = new THREE.Euler();
 
@@ -515,12 +514,12 @@ function placeCameras(dt) {
     // field over the nose while retaining the pilot's look and the aircraft's attitude.
     const portraitFraming = 1 - THREE.MathUtils.smoothstep(camC.aspect, 0.53, 1.05);
     inspect = THREE.MathUtils.damp(inspect, keys.KeyI ? 1 : 0, 9, dt);
-    const pitch = THREE.MathUtils.lerp(look.pitch - 0.024 * portraitFraming,-0.436,inspect);
+    const pitch = THREE.MathUtils.lerp(look.pitch - 0.008 * portraitFraming,-0.436,inspect);
     tmpE.set(pitch, look.yaw*(1-inspect), flight.rates.z * -0.02, 'YXZ'); tmpQ.setFromEuler(tmpE);
     camC.quaternion.copy(flight.quat).multiply(tmpQ);
-    const landscapeFov = Number(pilotAngle.value) + 5 * THREE.MathUtils.smoothstep(flight.fwdSpeed, 60, 148) + flight.surge * 2;
+    const speedZoom = 3 * THREE.MathUtils.smoothstep(flight.fwdSpeed, 60, 148) + flight.surge;
     // Preserve peripheral glass on narrow screens.
-    const wide = THREE.MathUtils.lerp(landscapeFov,98 + (landscapeFov-74)*0.72,portraitFraming);
+    const wide = THREE.MathUtils.lerp(83,109,portraitFraming) + speedZoom;
     camC.fov = THREE.MathUtils.lerp(wide, 36+48*portraitFraming, inspect);
   } else {
     // chase: yaw follows the aircraft with a soft spring; the mouse orbits

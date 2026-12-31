@@ -53,14 +53,14 @@ float vnoise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
 vec3 skyBase(vec3 d){
   float mu = max(dot(d, uSunDir), 0.0);
   float h = max(d.y, 0.0);
-  vec3 zen = vec3(0.135, 0.145, 0.155);
-  vec3 mid = vec3(0.345, 0.325, 0.298);
-  vec3 hor = vec3(0.71, 0.605, 0.49);
+  vec3 zen = vec3(0.153, 0.144, 0.123);
+  vec3 mid = vec3(0.46, 0.408, 0.329);
+  vec3 hor = vec3(1.015, 0.833, 0.575);
   vec3 c = mix(zen, mid, exp(-h*3.2));
   c = mix(c, hor, exp(-h*13.0));
   float day = max(uDaylight, 0.0), dusk = max(-uDaylight, 0.0);
   vec3 clearSky = mix(vec3(0.21, 0.36, 0.54), vec3(0.82, 0.84, 0.81), exp(-h*4.0));
-  c = mix(c, clearSky, day*0.45);
+  c = mix(c, clearSky, day*0.27);
   vec3 duskSky = mix(vec3(0.050, 0.061, 0.087), vec3(0.16, 0.109, 0.089), exp(-h*10.0));
   c = mix(c, duskSky, dusk);
   c += vec3(1.0, 0.68, 0.38) * mix(1.0, 0.44, abs(uDaylight)) * (0.13*pow(mu, 7.0) + 1.38*pow(mu, 160.0)) * (0.20 + 0.80*exp(-h*5.0));
@@ -143,7 +143,10 @@ vec3 applyFog(vec3 col, vec3 wp){
   // Fine airborne silt accumulates across the valley below the high keep.
   float basin = exp(-max(0.0,wp.y)*0.0045);
   float veil = smoothstep(100.0,1550.0,dist)*basin*uDust;
-  dust += veil * 0.42;
+  // Side-lit sheets of dust separate the terrace shoulders from the valley.
+  float backlight = pow(mu, 5.0);
+  dustLight += uSunColor * (0.027 + 0.062*backlight);
+  dust += veil * 0.52 + 0.085*uDust*smoothstep(240.0,1700.0,dist);
   float total = haze + dust;
   vec3 scatter = mix(airLight, dustLight, dust/max(total, 1e-4));
   float transmittance = exp(-total);
@@ -619,7 +622,7 @@ void main(){
   float weathering = quarryStone*(1.0-isRoof);
   float blockRelief = (-0.09*groove - 0.085*spall - 0.08*cavities)*fineStone
     + 0.11*(skin-0.4) + weathering*(0.21*sediment + 0.14*runoff);
-  alb *= mix(vec3(1.0),mix(vec3(0.69,0.63,0.58),vec3(1.05,1.03,1.0),
+  alb *= mix(vec3(1.0),mix(vec3(0.63,0.59,0.53),vec3(1.05,1.03,1.0),
     smoothstep(0.16,0.84,sediment*0.66+runoff*0.34)),weathering);
   vec3 shaped = stoneNormal(vW, Ng, blockRelief*quarryStone*jn);
   alb *= 1.0 - quarryStone*(cavities*0.18 + spall*0.22 + max(0.0, 0.48 - skin)*0.15)*jn*fineStone;
@@ -685,7 +688,7 @@ void main(){
   // shadow atlases respond to changing sun angles, even in deep shade.
   // Warm reflected energy should not fill every shaded recess equally.
   float recess = smoothstep(0.08,0.79,open);
-  vec3 amb = A * fill * vec3(0.51,0.56,0.66) + B*uSunColor*mix(0.18,0.33,recess);
+  vec3 amb = A * fill * vec3(0.47,0.49,0.51) + B*uSunColor*mix(0.18,0.33,recess);
   amb *= mix(0.68,1.0,recess);
   // Fade fine slats towards a common luminance at their aliasing limit.
   float farGrille = smoothstep(0.52,2.6,pixelSpan);
