@@ -32,7 +32,7 @@ jobs:
       - name: Build dedicated fighter entry alongside the simulator
         uses: actions/checkout@v4
         with:
-          ref: 1760cfee0648f2c99fc4819c5cf1a2299e940915
+          ref: c03d3fc1c9988acaf657e8a3ca1bbd6d64ff5170
           path: fighter-source
           persist-credentials: false
       - name: Assemble both entries with shared terrain and textures
@@ -81,6 +81,25 @@ jobs:
             assert.equal(state.protectedHull,100); assert.equal(state.damagedHull,64);
             assert.equal(state.after.hp,100); assert.equal(state.after.crashed,false);
             assert.equal(state.after.over,false); assert.equal(state.explosions,0);
+            const lift = await page.locator('#altitude').boundingBox();
+            const client = await page.context().newCDPSession(page);
+            const padBox = await page.locator('#stick').boundingBox();
+            const forward = {x:padBox.x+padBox.width/2,y:padBox.y+padBox.height*0.24,id:1};
+            const rocker = {x:lift.x+lift.width/2,y:lift.y+12,id:2};
+            const send = (type,touchPoints) => client.send('Input.dispatchTouchEvent',{type,touchPoints});
+            const initial = await page.evaluate(() => __combat.flight.pos.y);
+            await send('touchStart',[forward]);
+            await send('touchStart',[forward,rocker]);
+            const high = await page.evaluate(() => __step(90).y);
+            assert.ok(high > initial + 3);
+            rocker.y = lift.y + lift.height - 12;
+            await send('touchMove',[forward,rocker]);
+            await page.waitForFunction(() => document.querySelector('#altitude').getAttribute('aria-valuenow')==='-100',null,{timeout:5000});
+            const low = await page.evaluate(() => __step(160).y);
+            assert.ok(low < high - 3);
+            await send('touchEnd',[]);
+            assert.equal(await page.locator('#altitude').getAttribute('aria-valuenow'),'0');
+            await page.evaluate(() => { __combat.flight.crash(); __step(1); });
             const controls = await page.evaluate(() => {
               const pad = document.querySelector('#stick');
               const rect = pad.getBoundingClientRect();
@@ -117,7 +136,7 @@ jobs:
                 throw Error(JSON.stringify({startY,cruiseY,dashY,startSpeed,cruiseSpeed,dashSpeed,heading,right,left}));
               }
               __step(370);
-              const visible = ['stick','bGun','bCannon','bBrake'].every(id=>{
+              const visible = ['stick','altitude','bGun','bCannon','bBrake'].every(id=>{
                 const element = document.getElementById(id);
                 return element.offsetWidth > 0 && getComputedStyle(element).opacity === '1';
               });
