@@ -62,8 +62,8 @@ const exteriorShots = {
 let view = 'chase', started = false, paused = false;
 const fire = { mg: false, cannon: false, mouseMg: false, mouseCannon: false, btnMg: false, btnCannon: false };
 let combat = null, recorder = null;
-let exposureEV = -0.13;
-const touch = { l: null, r: null, lx: 0, ly: 0, rx: 0, ry: 0, up: 0, down: 0, boost: 0, brake: 0 };
+let exposureEV = 0.15;
+const touch = { l: null, r: null, lx: 0, ly: 0, boost: false, brake: 0 };
 addEventListener('keydown', (e) => {
   if (e.repeat || !started) return;
   if(combat?.sortie?.done||combat?.overShown){
@@ -105,9 +105,9 @@ function toggleScene(open = $('scene-panel').hidden) {
   if (open && document.pointerLockElement) document.exitPointerLock();
   releasePointer();
   for (const code in keys) keys[code] = false;
-  touch.l = touch.r = null;
-  touch.lx = touch.ly = touch.up = touch.down = touch.boost = touch.brake = 0;
-  $('knob').style.transform = '';
+  resetStick();
+  touch.r = null;
+  touch.brake = 0;
   for (const k in fire) fire[k] = false;
   $('bGun').classList.remove('on'); $('bCannon').classList.remove('on');
   paused = open;
@@ -159,13 +159,50 @@ canvas.addEventListener('pointerleave',e=>{
 });
 canvas.addEventListener('wheel', (e) => { chaseDist = Math.max(12, Math.min(90, chaseDist * (1 + Math.sign(e.deltaY) * 0.1))); }, { passive: true });
 // touch: left stick pitch/roll, right half drags the view, buttons for lift
+function resetStick() {
+  touch.l = null;
+  touch.lx = touch.ly = 0;
+  touch.boost = false;
+  $('stick').classList.remove('dashing');
+  $('knob').style.transform = '';
+}
 function bindTouch() {
   const pad = $('stick'), knob = $('knob');
-  const setStick = (t) => { const r = pad.getBoundingClientRect(); let x = (t.clientX - (r.left + r.width / 2)) / (r.width / 2), y = (t.clientY - (r.top + r.height / 2)) / (r.height / 2); const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; } touch.lx = x; touch.ly = y; knob.style.transform = `translate(${x * 34}px,${y * 34}px)`; };
-  pad.addEventListener('touchstart', (e) => { e.preventDefault(); touch.l = e.changedTouches[0].identifier; setStick(e.changedTouches[0]); }, { passive: false });
-  pad.addEventListener('touchmove', (e) => { e.preventDefault(); for (const t of e.changedTouches) if (t.identifier === touch.l) setStick(t); }, { passive: false });
-  const endL = (e) => { for (const t of e.changedTouches) if (t.identifier === touch.l) { touch.l = null; touch.lx = touch.ly = 0; knob.style.transform = ''; } };
-  pad.addEventListener('touchend', endL); pad.addEventListener('touchcancel', endL);
+  function setStick(t) {
+    const rect = pad.getBoundingClientRect();
+    const radius = rect.width / 2;
+    const dx = (t.clientX - rect.left - radius) / radius;
+    const dy = (t.clientY - rect.top - radius) / radius;
+    const distance = Math.hypot(dx, dy);
+    const x = dx / Math.max(1, distance);
+    const y = dy / Math.max(1, distance);
+    // Soft centre for lining up shots, full authority near the rim.
+    const amount = THREE.MathUtils.clamp((distance - 0.09) / 0.91, 0, 1);
+    const response = amount * (0.52 + 0.48 * amount) / Math.max(distance, 0.09);
+    touch.lx = dx * response;
+    touch.ly = dy * response;
+    // A wider release threshold lets the pilot steer through a dash.
+    touch.boost = touch.boost ? dy <= -0.76 && y < -0.55 : dy <= -0.95 && y < -0.80;
+    pad.classList.toggle('dashing', touch.boost);
+    const travel = radius - knob.offsetWidth / 2;
+    knob.style.transform = `translate(${x * travel}px,${y * travel}px)`;
+  }
+  pad.addEventListener('touchstart', e => {
+    e.preventDefault();
+    if (touch.l !== null) return;
+    touch.l = e.changedTouches[0].identifier;
+    setStick(e.changedTouches[0]);
+  }, { passive: false });
+  pad.addEventListener('touchmove', e => {
+    e.preventDefault();
+    for (const t of e.changedTouches) if (t.identifier === touch.l) setStick(t);
+  }, { passive: false });
+  function endStick(e) {
+    for (const t of e.changedTouches) if (t.identifier === touch.l) resetStick();
+  }
+  pad.addEventListener('touchend', endStick);
+  pad.addEventListener('touchcancel', endStick);
+  addEventListener('blur', () => { resetStick(); touch.brake = 0; });
   let last = null, touchAim = false;
   canvas.addEventListener('touchstart', (e) => { const t = e.changedTouches[0]; touch.r = t.identifier; touchAim = fire.btnMg; if (touchAim) aimAt(t); else aiming=false; last = [t.clientX, t.clientY]; }, { passive: true });
   canvas.addEventListener('touchmove', (e) => { for (const t of e.changedTouches) if (t.identifier === touch.r && last) { if (touchAim || fire.btnMg) { touchAim=true; aimAt(t); continue; } look.tyaw -= (t.clientX - last[0]) * 0.005; look.tpitch -= (t.clientY - last[1]) * 0.005; look.tpitch = Math.max(-1.25, Math.min(1.3, look.tpitch)); if (view === 'cockpit') look.tyaw = Math.max(-2.5, Math.min(2.5, look.tyaw)); last = [t.clientX, t.clientY]; } }, { passive: true });
@@ -177,7 +214,7 @@ function bindTouch() {
   canvas.addEventListener('touchend',endLook);
   canvas.addEventListener('touchcancel',endLook);
   const hold = (id, key) => { const b = $(id); b.addEventListener('touchstart', (e) => { e.preventDefault(); touch[key] = 1; }, { passive: false }); const off = () => { touch[key] = 0; }; b.addEventListener('touchend', off); b.addEventListener('touchcancel', off); };
-  hold('bUp', 'up'); hold('bDown', 'down'); hold('bBoost', 'boost'); hold('bBrake','brake');
+  hold('bBrake','brake');
 }
 function bindFireButtons() {
   // pointer events cover touch and mouse; each button tracks its own pointers so both can be held at once
@@ -196,7 +233,18 @@ function readInput(dt) {
   let y = k('KeyQ') - k('KeyE');
   let l = k('Space') - (k('ControlLeft') | k('KeyX') | k('KeyZ'));
   let b = k('ShiftLeft') | k('ShiftRight');
-  p += touch.ly; r += touch.lx; l += touch.up - touch.down; b = Math.max(b, touch.boost);
+  if (touch.l !== null) {
+    // Command a bounded bank and pitch instead of continuously rolling.
+    // Ease out of the dive as the thumb approaches the dash zone.
+    const dive = 1 - THREE.MathUtils.smoothstep(-touch.ly, 0.56, 0.93);
+    const targetPitch = touch.boost ? 0 : touch.ly * dive * 0.52;
+    p += (targetPitch - flight.pitch) * 2.7;
+    r += (touch.lx * 0.92 + flight.roll) * 1.85;
+    y -= touch.lx * 0.38;
+    if (touch.boost) b = 1;
+    const hover = 1 - THREE.MathUtils.smoothstep(flight.fwdSpeed, 4, 22);
+    l += Math.max(hover * touch.ly, flight.agl < 3 ? Number(touch.boost) : -1);
+  }
   const gp = navigator.getGamepads ? navigator.getGamepads()[0] : null;
   if (gp) {
     const dz = (v) => (Math.abs(v) < 0.12 ? 0 : v);
@@ -367,7 +415,7 @@ async function init() {
 
   flight = new Flight(world.groundHeight);
   combat = new Combat({ renderer, world, flight, craft, sound, acScene, quality, coarse });
-  world.shared.uDust.value = 1.12;
+  world.shared.uDust.value = 0.83;
   $('scene-toggle').addEventListener('click', () => toggleScene());
   bindFireButtons();
   $('gate-run').addEventListener('click', chooseMission);
@@ -558,7 +606,7 @@ function render(dt) {
   Object.assign(state, { speed: flight.speed, alt: flight.pos.y, agl: flight.agl, vs: flight.vs, beat: flight.beat, power: flight.power, pitch: flight.pitch, roll: flight.roll, heading: flight.heading, headingDeg: -flight.heading * 180 / Math.PI, x: flight.pos.x, z: flight.pos.z, sweep: flight.sweep, brake: flight.brake, fwd: Math.min(1, flight.fwdSpeed / 60), inPitch: inp.pitch, inRoll: inp.roll, inYaw: inp.yaw, inLift: inp.lift, sun: sunVis, cabinSun, sunX: tmpV.x, indirect: world.cabinLight(flight.pos,flight.heading,air.light,dt), grit: air.grit, damage: 1-combat.health/100, raiders: combat.raiders.list, terrainAlert: flight.terrainAlert, charge: flight.charge, surge: flight.surge, daylight: world.shared.uDaylight.value, assist: flight.assist, crashed: flight.crashed });
   craft.update(dt, state);
   craft.setInside(view === 'cockpit');
-  acScene.environmentIntensity = view === 'cockpit' ? 0.48 : 0.87;
+  acScene.environmentIntensity = view === 'cockpit' ? 0.69 : 0.87;
   sound.update(state, view === 'cockpit');
   // focus of the near shadow map: ahead of the camera, on the ground
   tmpV.set(0, 0, -1).applyQuaternion(camW.quaternion); tmpV2.copy(camW.position).addScaledVector(tmpV, 150); tmpV2.y = Math.min(tmpV2.y, 220);

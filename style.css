@@ -177,6 +177,15 @@ body:not(.touch) #fire { display:none!important }
   opacity:0; transition:opacity .75s; }
 #flight-hints b {color:#fff1cf}
 .show-controls:not(.touch):not(.scene-open) #flight-hints {opacity:1}
-.touch #stick,.touch #btns,.touch #fire {opacity:0;transition:opacity .65s}
-.touch.show-controls #stick,.touch.show-controls #btns,.touch.show-controls #fire,
-.touch #stick:active,.touch #btns:active,.touch #fire:active {opacity:1}
+body.touch #fire.hide + #touchui {display:none}
+#stick {bottom:max(6vmin,env(safe-area-inset-bottom));width:clamp(106px,31vw,138px);height:auto;aspect-ratio:1}
+#knob {top:calc(50% - 24px);left:calc(50% - 24px)}
+#stick::before {content:"";position:absolute;inset:3px;border-radius:50%;border:3px solid transparent;
+  border-top-color:#ffdda1b5;clip-path:polygon(19% 0,81% 0,50% 50%)}
+#stick.dashing::before {border-top-color:#ffc674}
+#stick.dashing #knob {background:#c58238c9;border-color:#ffe1ac;box-shadow:0 0 13px #ffc26970}
+@media(max-width:360px) {
+  #stick {left:10px}
+  #btns {right:98px}
+  #fire {right:10px}
+}

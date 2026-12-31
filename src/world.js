@@ -8,8 +8,8 @@ export const TIME_OF_DAY = {
   dawn: { direction: [0.92, 0.12, -0.39], color: [3.2, 1.88, 1.17], daylight: 0.09 },
   noon: { direction: [-0.34, 0.88, -0.32], color: [3.73, 3.52, 3.13], daylight: 1.0 },
   afternoon: { direction: [-0.90, 0.31, 0.31], color: [3.91, 3.14, 2.18], daylight: 0.45 },
-  // Just outside the left windscreen post at the starting heading.
-  rim: { direction: [0.13, 0.114, -0.985], color: [4.95, 3.27, 1.90], daylight: 0.04 },
+  // Cross-light the south facade from the west, above the canyon rim.
+  rim: { direction: [-0.83, 0.34, 0.44], color: [4.55, 3.30, 2.13], daylight: 0.19 },
   sunset: { direction: [0.182, 0.220, -0.958], color: [3.85, 2.57, 1.34], daylight: 0 },
   dusk: { direction: [0.18, -0.043, -0.982], color: [0, 0, 0], daylight: -1 },
 };
@@ -673,7 +673,7 @@ void main(){
   // shadow atlases respond to changing sun angles, even in deep shade.
   // Warm reflected energy should not fill every shaded recess equally.
   float recess = smoothstep(0.08,0.79,open);
-  vec3 amb = A * fill * vec3(0.35,0.47,0.65) + B*uSunColor*mix(0.18,0.33,recess);
+  vec3 amb = A * fill * vec3(0.51,0.56,0.66) + B*uSunColor*mix(0.18,0.33,recess);
   amb *= mix(0.68,1.0,recess);
   // Fade fine slats towards a common luminance at their aliasing limit.
   float farGrille = smoothstep(1.15,3.8,pixelSpan);
