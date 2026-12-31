@@ -62,7 +62,7 @@ const exteriorShots = {
 let view = 'chase', started = false, paused = false;
 const fire = { mg: false, cannon: false, mouseMg: false, mouseCannon: false, btnMg: false, btnCannon: false };
 let combat = null, recorder = null;
-let exposureEV = 0.15;
+let exposureEV;
 const touch = { l: null, r: null, lx: 0, ly: 0, speed: 0.23, brake: 0 };
 addEventListener('keydown', (e) => {
   if (e.repeat || !started) return;
@@ -323,6 +323,10 @@ function changeLight() {
 }
 function restartMission(){
   if (started) changeLight();
+  // Compensate for the much brighter sky fill on the high-sun approach.
+  const highSun = THREE.MathUtils.smoothstep(world.shared.uDaylight.value, 0.4, 1);
+  exposureEV = 0.15 - 0.68 * highSun;
+  world.shared.uDust.value = 0.83 - 0.29 * highSun;
   setSpeed(0.23);
   if (!started) {
     hintRemaining = 6;
@@ -348,6 +352,7 @@ function restartMission(){
   combat.reset(); combat.started=true;
   combat.sortie=new Sortie(selected,combat);
   sunVis=world.sunAt(flight.pos);
+  post.exposure = daylightExposure(sunVis) * 2 ** exposureEV;
   setView('cockpit');
 }
 function debrief(m){
@@ -422,7 +427,6 @@ async function init() {
 
   flight = new Flight(world.groundHeight);
   combat = new Combat({ renderer, world, flight, craft, sound, acScene, quality, coarse });
-  world.shared.uDust.value = 0.83;
   $('scene-toggle').addEventListener('click', () => toggleScene());
   bindFireButtons();
   $('again').addEventListener('click', restartMission);
