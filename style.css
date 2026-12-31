@@ -200,3 +200,21 @@ body #intro {
 }
 #intro .track {width:min(32vw,168px);height:1px;margin:0;background:#b68e5c38}
 #bar {background:#ffe0a8;box-shadow:0 0 9px #f79e48,0 0 24px #f79e4880}
+
+#altitude {
+  width:50px;height:108px;border:1px solid #fff0d680;border-radius:26px;
+  background:#160f0966;color:#fff4e2;display:grid;place-items:center;
+  touch-action:none;user-select:none;position:relative;
+}
+#altitude::before,#altitude::after {
+  content:"";position:absolute;width:10px;height:10px;
+  border:solid currentColor;border-width:1.5px 1.5px 0 0;
+}
+#altitude::before {top:16px;transform:rotate(-45deg)}
+#altitude::after {bottom:16px;transform:rotate(135deg)}
+#altitude span {
+  display:grid;place-items:center;width:40px;height:32px;border-radius:18px;
+  background:#473725e0;border:1px solid #ffe5bd99;font:10px var(--mono);
+  letter-spacing:.1em;transform:translateY(var(--lift,0px));z-index:1;
+}
+#altitude.active span {background:#966438;border-color:#ffdfa7}

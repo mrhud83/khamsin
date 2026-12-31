@@ -580,10 +580,10 @@ void main(){
   float u = dot(vW, T), y = vW.y;
   float lodFar = 1.0 - smoothstep(700.0, 2200.0, dist);
   // megalithic coursing on walls, paving on roofs
-  float ch = mix(3.6, 1.6, isTown);
+  float ch = mix(7.4, 1.6, isTown);
   float course = y/ch;
   float row = floor(course);
-  float cw = mix(8.0 + 9.0*hash11(row + 3.0), 2.6 + 1.9*hash11(row + 8.0), isTown);
+  float cw = mix(15.0 + 13.0*hash11(row + 3.0), 2.6 + 1.9*hash11(row + 8.0), isTown);
   // Authentic joints continue across a course; the block widths, stains and
   // worn edges vary independently along that course and from one district to the next.
   float wear = vnoise(vec2(u/13.0, y/17.0) + vec2(31.6, 0.0));
@@ -608,15 +608,23 @@ void main(){
   float groove = max(seamRelief.x*(0.19 + isRoof*0.62), seamRelief.y);
   float pixelSpan = max(length(dFdx(vW)),length(dFdy(vW)));
   float fineStone = 1.0-smoothstep(0.18,1.25,pixelSpan);
-  float blockRelief = (-0.125*groove - 0.145*spall)*fineStone + 0.22*(skin - 0.40) - 0.13*cavities;
+  // Long rain tracks and mineral bands read from the approach. Smaller
+  // pits and tool marks fall away once their footprint is below a pixel.
+  float runoff = vnoise(vec2(u/9.0 + 0.33*wear, y/85.0));
+  float sediment = vnoise(vec2(u/94.0, (y+0.052*u+5.0*wear)/19.0));
+  float weathering = quarryStone*(1.0-isRoof);
+  float blockRelief = (-0.09*groove - 0.085*spall - 0.08*cavities)*fineStone
+    + 0.11*(skin-0.4) + weathering*(0.21*sediment + 0.14*runoff);
+  alb *= mix(vec3(1.0),mix(vec3(0.69,0.63,0.58),vec3(1.05,1.03,1.0),
+    smoothstep(0.16,0.84,sediment*0.66+runoff*0.34)),weathering);
   vec3 shaped = stoneNormal(vW, Ng, blockRelief*quarryStone*jn);
-  alb *= 1.0 - quarryStone*(cavities*0.18 + spall*0.22 + max(0.0, 0.48 - skin)*0.15)*jn;
+  alb *= 1.0 - quarryStone*(cavities*0.18 + spall*0.22 + max(0.0, 0.48 - skin)*0.15)*jn*fineStone;
   alb *= 0.97 + 0.065*stone*lodFar;
   alb *= 1.0 - 0.34*joint*jn;
   // Chalky surface loss spreads in irregular patches across the large slabs.
   float mineral = vnoise(vec2(u/21.0, y/14.0)) * 0.66 + m1*0.34;
   float patina = smoothstep(0.43, 0.68, mineral + (base2.r - 0.5)*0.19);
-  alb = mix(alb, alb*0.42 + vec3(0.30, 0.285, 0.247), patina*(0.52 - isTown*0.23)*(1.0 - isFin*0.62));
+  alb = mix(alb, alb*0.42 + vec3(0.30, 0.285, 0.247), patina*(0.29 - isTown*0.23)*(1.0 - isFin*0.62));
   // grime: dark runs down the walls, heaviest where the sky is hidden
   float sn = sampleSurface(uConM, vec2(u/19.0, y/310.0 + rnd)).r;
   float sn2 = sampleSurface(uConM, vec2(u/3.7, y/120.0)).g;
@@ -654,8 +662,8 @@ void main(){
   // Bronze screens and iron straps use the same relief and directional light.
   if (type > 7.5) alb = vec3(0.15, 0.095, 0.055) * (0.54 + 0.79*m1);
   float chiselled = vnoise(vec2(u*1.34, y*0.96) + vec2(base2.r*0.35, m1));
-  alb *= 1.0 - (0.13 + 0.10*joint)*jn*smoothstep(0.46, 0.82, chiselled);
-  vec3 N = triN(uConN, face, shaped, w, 1.38*(1.0 - sandAmt*0.82));
+  alb *= 1.0 - (0.13 + 0.10*joint)*jn*fineStone*smoothstep(0.46, 0.82, chiselled);
+  vec3 N = triN(uConN, face, shaped, w, mix(0.46,1.13,fineStone)*(1.0 - sandAmt*0.82));
   vec3 fractureNormal = triN(uStoneN, vW/24.0 + 0.79, shaped, w, 0.96);
   N = normalize(mix(N, fractureNormal, quarryStone*(1.0-sandAmt)*0.40));
   if(nearK>0.0) N = normalize(mix(N, triN(uConN, vW/1.9, Ng, w, 0.84), nearK*0.48*(1.0-sandAmt)));
@@ -677,7 +685,7 @@ void main(){
   amb *= mix(0.68,1.0,recess);
   // Fade fine slats towards a common luminance at their aliasing limit.
   float farGrille = smoothstep(1.15,3.8,pixelSpan);
-  if(type>5.5 && type<6.5) alb += vec3(0.061,0.052,0.044)*farGrille;
+  if(type>5.5 && type<6.5) alb += vec3(0.115,0.096,0.079)*farGrille;
   alb *= 1.0-0.30*isFin*farGrille;
   if(dist<950.0 && isRoof>0.1) {
     float courtAO = heightAO(vW,Ng);

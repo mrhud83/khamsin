@@ -134,6 +134,42 @@ export function buildCityDetails() {
   block(0,101,311,108,4.3,75,0,0.24);
   block(0,104,309,102,1.8,70,8);
 
+  // Paired sandstone aprons flank the portal. Each bed tapers and leans
+  // back towards the keep. Recessed backing catches shadows in the gaps.
+  function apron(side, bottom, top, inner, outer, depth, offset) {
+    const [y0, z0] = bottom;
+    const [y1, z1] = top;
+    const width = outer - inner;
+    const shape = new RoundedBoxGeometry(width, y1-y0, depth, 1, 0.65);
+    const vertices = shape.attributes.position;
+    for (let i = 0; i < vertices.count; i++) {
+      const y = vertices.getY(i) + (y0+y1)/2;
+      const t = (y-128.5)/224;
+      const lateral = (inner+outer)/2 + vertices.getX(i);
+      const x = -62 - 28*t + side*(lateral*(1-0.25*t));
+      const front = THREE.MathUtils.lerp(z0,z1,(y-y0)/(y1-y0));
+      vertices.setXYZ(i,x,y,front + offset + vertices.getZ(i) - depth/2);
+    }
+    add(shape,0,0,0,0);
+  }
+  for (const side of [-1,1]) {
+    const beds = [[128,194],[163,169],[202,141],[276,57],[347,-34]];
+    for (let i=1; i<beds.length; i++) {
+      const base = beds[i-1], cap = beds[i];
+      apron(side,base,cap,53,222,70,-5);
+      const inset = i === 2 ? 2 : 0;
+      apron(side,[base[0]+0.8,base[1]-0.8],[cap[0]-0.8,cap[1]+0.8],55,207,12,inset);
+      apron(side,base,cap,213,228,29,5);
+    }
+    block(-90+side*106,348,-52,136,6,55,0,0.9);
+    block(-90+side*106,352,-54,129,2.4,48,0,0.4);
+    // Stepped flank buttresses break the continuous bands of openings.
+    for (const [x,width] of [[268,61],[398,43]]) {
+      pier(-57 + side*x,178,128.5,201,width,41,49);
+    }
+    pier(-70+side*247,45,201,276,48,34,38);
+  }
+
   const merged = mergeGeometries(pieces);
   for (const geometry of pieces) geometry.dispose();
   return merged;

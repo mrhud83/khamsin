@@ -105,6 +105,7 @@ function toggleScene(open = $('scene-panel').hidden) {
   releasePointer();
   for (const code in keys) keys[code] = false;
   resetStick();
+  resetAltitude();
   touch.r = null;
   touch.brake = 0;
   for (const k in fire) fire[k] = false;
@@ -165,7 +166,46 @@ function resetStick() {
   $('stick').classList.remove('dashing');
   $('knob').style.transform = '';
 }
+const altitude = $('altitude');
+let liftPointer = null;
+function setAltitude(value) {
+  touch.lift = value;
+  altitude.style.setProperty('--lift', (-value * 34) + 'px');
+  altitude.classList.toggle('active', value !== 0);
+  altitude.setAttribute('aria-valuenow', Math.round(value * 100));
+}
+function resetAltitude() {
+  liftPointer = null;
+  setAltitude(0);
+}
 function bindTouch() {
+  function adjustAltitude(event) {
+    if (liftPointer !== event.pointerId) return;
+    const rect = altitude.getBoundingClientRect();
+    const delta = (rect.top + rect.height/2 - event.clientY) / 37;
+    setAltitude(Math.sign(delta) * THREE.MathUtils.smoothstep(Math.abs(delta), 0.10, 1));
+  }
+  altitude.addEventListener('pointerdown', event => {
+    if (liftPointer !== null) return;
+    liftPointer = event.pointerId;
+    altitude.setPointerCapture(liftPointer);
+    adjustAltitude(event);
+  });
+  altitude.addEventListener('pointermove', adjustAltitude);
+  for (const name of ['pointerup','pointercancel','lostpointercapture']) {
+    altitude.addEventListener(name, event => {
+      if (event.pointerId === liftPointer) resetAltitude();
+    });
+  }
+  altitude.addEventListener('keydown', event => {
+    if (!['ArrowUp','ArrowDown'].includes(event.code)) return;
+    event.stopPropagation();
+    event.preventDefault();
+    setAltitude(event.code === 'ArrowUp' ? 1 : -1);
+  });
+  altitude.addEventListener('keyup', resetAltitude);
+  altitude.addEventListener('blur', resetAltitude);
+  addEventListener('blur', resetAltitude);
   const pad = $('stick'), knob = $('knob');
   function setStick(t) {
     const rect = pad.getBoundingClientRect();
@@ -243,6 +283,10 @@ function readInput(dt) {
     b = Math.max(b, touch.boost ? 1 : throttle * 0.72);
     const hover = 1 - THREE.MathUtils.smoothstep(flight.fwdSpeed, 4, 22);
     l += Math.max(hover * climb, flight.agl < 3 ? throttle : 0);
+  }
+  if (touch.lift) {
+    l = touch.lift;
+    p = -flight.pitch * 2.7;
   }
   const gp = navigator.getGamepads ? navigator.getGamepads()[0] : null;
   if (gp) {
