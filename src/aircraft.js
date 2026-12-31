@@ -523,8 +523,8 @@ export function buildAircraft(renderer, envCube, quality, sunDirection) {
   }
   // roof lights and the windscreen itself
   // A single roof pane keeps both the overhead sightline and the seal continuous.
-  pane([P(RINGS[1], 'c', -1), P(RINGS[1], 'c', 1), v3(NOSE.hi[0], NOSE.hi[1], NOSE.brow), v3(-NOSE.hi[0], NOSE.hi[1], NOSE.brow)]);
-  pane([v3(-NOSE.lo[0], NOSE.lo[1], NOSE.z), v3(NOSE.lo[0], NOSE.lo[1], NOSE.z), v3(NOSE.hi[0], NOSE.hi[1], NOSE.brow), v3(-NOSE.hi[0], NOSE.hi[1], NOSE.brow)]);
+  pane([P(RINGS[1], 'c', -1), P(RINGS[1], 'c', 1), v3(NOSE.hi[0], NOSE.hi[1], NOSE.brow), v3(-NOSE.hi[0], NOSE.hi[1], NOSE.brow)], false);
+  pane([v3(-NOSE.lo[0], NOSE.lo[1], NOSE.z), v3(NOSE.lo[0], NOSE.lo[1], NOSE.z), v3(NOSE.hi[0], NOSE.hi[1], NOSE.brow), v3(-NOSE.hi[0], NOSE.hi[1], NOSE.brow)], false);
   for (const r of [RINGS[0], RINGS[1]]) strut(P(r, 'c', -1), P(r, 'c', 1), 0.135, 0.092);
   const browL = v3(-NOSE.hi[0], NOSE.hi[1], NOSE.brow);
   const browR = v3(NOSE.hi[0], NOSE.hi[1], NOSE.brow);

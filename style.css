@@ -212,3 +212,13 @@ body #intro {
 }
 #speed.active span {background:#966438;border-color:#ffdfa7}
 #speed-label {position:absolute;top:-15px;color:#ffedd1;font:9px var(--mono);letter-spacing:.12em;text-shadow:0 1px 3px #100803}
+
+/* Leave the instrument faces clear on a portrait phone. */
+@media (orientation:portrait) {
+  #fire {right:max(9px,env(safe-area-inset-right));gap:8px}
+  #bGun {width:65px;height:65px}
+  #bCannon {width:60px;height:60px}
+  #btns {right:calc(80px + env(safe-area-inset-right))}
+  #btns button {width:60px}
+  #stick {left:max(10px,env(safe-area-inset-left));width:clamp(98px,28vw,130px)}
+}

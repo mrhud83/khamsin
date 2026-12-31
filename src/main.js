@@ -304,7 +304,6 @@ const headOff = new THREE.Vector3(), headVel = new THREE.Vector3();
 let time = 0, cabinSun = 1, sunVis = 1;
 const cockpitLook = -0.068;
 let inspect = 0;
-const pilotAngle = $('pilot-angle');
 const weather = $('weather');
 const tmpV = new THREE.Vector3(), tmpV2 = new THREE.Vector3(), tmpQ = new THREE.Quaternion(), tmpE = new THREE.Euler();
 
