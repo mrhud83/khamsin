@@ -189,3 +189,14 @@ body.touch #fire.hide + #touchui {display:none}
   #btns {right:98px}
   #fire {right:10px}
 }
+
+
+/* A sliver of light on the horizon, filled by actual loading progress. */
+body #intro {
+  align-items:center;
+  justify-content:center;
+  padding:0;
+  background:radial-gradient(ellipse 42% 17% at center,#24180f 0%,#100d0a 48%,#080706 100%);
+}
+#intro .track {width:min(32vw,168px);height:1px;margin:0;background:#b68e5c38}
+#bar {background:#ffe0a8;box-shadow:0 0 9px #f79e48,0 0 24px #f79e4880}

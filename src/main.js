@@ -1,4 +1,4 @@
-import { sorties, Sortie, best } from './missions.js';
+import { sorties, Sortie } from './missions.js';
 import * as THREE from 'three';
 import { renderSize, adaptiveScale } from './resolution.js';
 import { buildWorld, TIME_OF_DAY } from './world.js';
@@ -68,7 +68,6 @@ addEventListener('keydown', (e) => {
   if (e.repeat || !started) return;
   if(combat?.sortie?.done||combat?.overShown){
     if(e.code==='KeyR')restartMission();
-    if(e.code==='Escape')chooseMission();
     return;
   }
   if (e.code === 'KeyG') { toggleScene(); return; }
@@ -233,17 +232,17 @@ function readInput(dt) {
   let y = k('KeyQ') - k('KeyE');
   let l = k('Space') - (k('ControlLeft') | k('KeyX') | k('KeyZ'));
   let b = k('ShiftLeft') | k('ShiftRight');
+  inp.levelFlight = touch.l !== null && touch.ly < 0 && !l && !p;
   if (touch.l !== null) {
-    // Command a bounded bank and pitch instead of continuously rolling.
-    // Ease out of the dive as the thumb approaches the dash zone.
-    const dive = 1 - THREE.MathUtils.smoothstep(-touch.ly, 0.56, 0.93);
-    const targetPitch = touch.boost ? 0 : touch.ly * dive * 0.52;
-    p += (targetPitch - flight.pitch) * 2.7;
-    r += (touch.lx * 0.92 + flight.roll) * 1.85;
-    y -= touch.lx * 0.38;
-    if (touch.boost) b = 1;
+    // Forward controls thrust. Pulling back still raises the nose.
+    const climb = Math.max(0, touch.ly);
+    const throttle = Math.max(0, -touch.ly);
+    p += (climb * 0.52 - flight.pitch) * 2.7;
+    r += (touch.lx * 0.96 + flight.roll) * 2.35;
+    y -= touch.lx * 0.75;
+    b = Math.max(b, touch.boost ? 1 : throttle * 0.72);
     const hover = 1 - THREE.MathUtils.smoothstep(flight.fwdSpeed, 4, 22);
-    l += Math.max(hover * touch.ly, flight.agl < 3 ? Number(touch.boost) : -1);
+    l += Math.max(hover * climb, flight.agl < 3 ? throttle : 0);
   }
   const gp = navigator.getGamepads ? navigator.getGamepads()[0] : null;
   if (gp) {
@@ -253,17 +252,26 @@ function readInput(dt) {
   }
   inp.brake = !!(k('KeyB') || touch.brake || gp?.buttons[3]?.pressed);
   if (inp.brake) b = 0;
-  inp.dash = b > 0;
+  inp.dash = !inp.brake && (touch.boost || b >= 1);
+  if (l || inp.brake) inp.levelFlight = false;
   fire.mg = !!(keys.KeyJ || keys.Enter || fire.mouseMg || fire.btnMg || (gp && gp.buttons[5] && gp.buttons[5].pressed) || (gp && gp.buttons[2] && gp.buttons[2].pressed));
   fire.cannon = !!(keys.KeyK || fire.mouseCannon || fire.btnCannon || (gp && gp.buttons[4] && gp.buttons[4].pressed) || (gp && gp.buttons[1] && gp.buttons[1].pressed));
   const cl = (v) => Math.max(-1, Math.min(1, v));
-  const s = Math.min(1, dt * 7);
+  const s = Math.min(1, dt * (touch.l !== null ? 12 : 7));
   inp.pitch += (cl(p) - inp.pitch) * s; inp.roll += (cl(r) - inp.roll) * s; inp.yaw += (cl(y) - inp.yaw) * s; inp.lift += (cl(l) - inp.lift) * s; inp.boost += (b - inp.boost) * (1 - Math.exp(-dt * 10));
 }
 
 // ------------------------------------------------------------------ world
 let world, craft, flight, acScene, sunLight;
 const sound = new Sound();
+// Mobile browsers unlock Web Audio on a gesture. Flight starts independently.
+function enableAudio() {
+  sound.start();
+  if (sound.c?.state === 'suspended') sound.c.resume().catch(() => {});
+}
+for (const event of ['pointerdown', 'keydown', 'touchend']) {
+  addEventListener(event, enableAudio, { once: true, capture: true });
+}
 let chaseDist = 26;
 const chaseYaw = { v: 0 };
 const headOff = new THREE.Vector3(), headVel = new THREE.Vector3();
@@ -274,52 +282,8 @@ const pilotAngle = $('pilot-angle');
 const weather = $('weather');
 const tmpV = new THREE.Vector3(), tmpV2 = new THREE.Vector3(), tmpQ = new THREE.Quaternion(), tmpE = new THREE.Euler();
 
-let selected=sorties.find(mission => mission.id === 'endless');
+const selected=sorties.find(mission => mission.id === 'endless');
 let hintRemaining = 0;
-// Each insignia describes the manoeuvre through the same 36-unit aperture.
-const insignia={
-  race:'M3 26H33M6 23V16A12 12 0 0 1 30 16V23M11 23V16A7 7 0 0 1 25 16V23M18 33V16M14 20L18 16L22 20',
-  evade:'M3 16Q18 1 33 16Q18 31 3 16ZM14 16A4 4 0 1 0 22 16A4 4 0 1 0 14 16M7 31L29 3',
-  strike:'M18 3L33 18L18 33L3 18ZM18 10V1M18 26V35M10 18H1M26 18H35M14 18L18 14L22 18L18 22Z',
-  rescue:'M3 27H33M8 31H28M12 17A6 6 0 1 1 24 17A6 6 0 0 1 12 17M18 3V11M8 8A14 14 0 0 0 5 22M28 8A14 14 0 0 1 31 22',
-  endless:'M3 27L18 5L33 27L18 21ZM3 17L18 11L33 17M18 21V33M10 28L18 25L26 28'
-};
-const missionButtons=sorties.map((spec,i)=>{
-  const button=document.createElement('button');
-  button.type='button';
-  button.innerHTML='<small></small><svg viewBox="0 0 36 36" aria-hidden="true"><path d="'+insignia[spec.id]+'"/></svg><strong>'+spec.name+'</strong><span>'+spec.role+'</span><i></i>';
-  button.onclick=()=>selectMission(spec);
-  $('sorties').append(button);
-  return button;
-});
-function selectMission(spec){
-  selected=spec;
-  missionButtons.forEach((b,i)=>{
-    b.setAttribute('aria-pressed',String(sorties[i]===spec));
-    const cleared=best(sorties[i].id)>0;
-    b.firstElementChild.textContent=cleared?'✓':'0'+(i+1);
-    b.classList.toggle('cleared',cleared);
-  });
-  $('brief').textContent=coarse?spec.brief:spec.brief.replace('Hold Dash','Hold Shift')
-    .replace('brake below','hold B to brake below').replace('Hover over','Use B to slow. Hover over');
-  $('progress').textContent=sorties.filter(s=>s.limit&&best(s.id)).length+' / 4 cleared';
-  const record=best(spec.id);
-  $('record').textContent=record?'Best flight  '+record.toFixed(2)+' s':'';
-}
-selectMission(selected);
-function chooseMission(){
-  toggleScene(false);
-  if(recorder?.on) recorder.stop();
-  started=false;
-  combat.started=false;
-  combat.reset(); respawn(); setView('chase');
-  look.tyaw=look.yaw=2.5; look.tpitch=look.pitch=0.16;
-  document.body.classList.remove('objective');
-  for(const id of ['status','fire','scene-controls'])$(id).classList.add('hide');
-  $('intro').classList.remove('gone'); $('intro').inert=false;
-  selectMission(selected);
-  $('begin').focus({preventScroll:true});
-}
 function restartMission(){
   if (!started) {
     hintRemaining = 6;
@@ -371,10 +335,13 @@ function respawn() {
 
 async function init() {
   size();
-  const bar = $('bar'), stage = $('stage');
-  const labels = { materials: 'Loading scanned materials', terrain: 'Raising the mountains', light: 'Casting mountain shadows', citadel: 'Raising the citadel', aircraft: 'Assembling the aircraft' };
-  let stageI = 0;
-  const progress = async (s, p) => { if (stage) { stage.textContent = labels[s] || s; stageI = ['materials', 'terrain', 'citadel', 'light', 'aircraft'].indexOf(s); bar.style.width = `${Math.round(((stageI + (p || 0)) / 5.4) * 100)}%`; } await new Promise((r) => setTimeout(r, 16)); };
+  const bar = $('bar');
+  const phases = ['materials', 'terrain', 'citadel', 'light', 'aircraft'];
+  const progress = async (stage, fraction = 0) => {
+    const done = (phases.indexOf(stage) + fraction) / phases.length;
+    bar.style.width = Math.round(done * 100) + '%';
+    await new Promise(resolve => setTimeout(resolve, 16));
+  };
   world = await buildWorld(renderer, quality, progress);
   Mfd.solids = world.solids.filter((b) => b[2] * b[3] > 9000);
   await progress('aircraft', 0);
@@ -418,8 +385,6 @@ async function init() {
   world.shared.uDust.value = 0.83;
   $('scene-toggle').addEventListener('click', () => toggleScene());
   bindFireButtons();
-  $('gate-run').addEventListener('click', chooseMission);
-  $('missions').addEventListener('click', chooseMission);
   $('again').addEventListener('click', restartMission);
   $('restart').addEventListener('click', () => { toggleScene(false); restartMission(); });
   recorder = new Recorder({
@@ -440,11 +405,9 @@ async function init() {
   renderer.compile(acScene, camC); renderer.compile(world.scene, camW); renderer.compile(combat.raiders.scene, camW); renderer.compile(combat.fx.scene, camW);
   window.__combat = combat; window.__camW = camW;
   bar.style.width = '100%';
-  window.__ready = true;
-  $('loading').classList.add('hide'); $('begin').classList.remove('hide');
   if (coarse) { document.body.classList.add('touch'); bindTouch(); }
-  $('begin').addEventListener('click', () => {sound.start();restartMission();});
-  if (debug) { started = true; setView('cockpit'); $('intro').classList.add('gone'); $('scene-controls').classList.remove('hide'); for (const id of ['status', 'fire']) $(id).classList.remove('hide'); combat.reset(); combat.started = true; }
+  restartMission();
+  window.__ready = true;
   last = performance.now();
   if (!window.__hold) requestAnimationFrame(frame);
 }

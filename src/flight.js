@@ -22,6 +22,7 @@ export class Flight {
     this.quat.setFromEuler(_e.set(0, heading, 0, 'YXZ'));
     this.vel.set(0, 0, -46).applyQuaternion(this.quat); this.rates.set(0, 0, 0);
     this.charge = this.surge = this.terrainAlert = 0;
+    this.holdAltitude = null;
     this.dashHeld = false; this.brake = 0;
     this.power = 0.45; this.beat = 7; this.sweep = 0; this.onGround = false; this.crashed = false; this.crashT = 0;
     this.pitch = 0; this.roll = 0; this.heading = heading; this.vs = 0; this.speed = 46; this.agl = this.pos.y - GEAR - this.ground(x, z); this.fwdSpeed = 46; this.hardLanding = 0;
@@ -112,6 +113,15 @@ export class Flight {
     const drag = this.brake * Math.min(2.6, 22 / Math.max(1,horizontal) + 0.0054*horizontal);
     _a.x -= this.vel.x * drag;
     _a.z -= this.vel.z * drag;
+    // Compensate for vertical thrust and bank while the thumb commands speed.
+    // Keep the captured altitude through the entire stroke, including dash.
+    if (inp.levelFlight && !this.onGround) {
+      this.holdAltitude ??= this.pos.y;
+      const error = this.holdAltitude - this.pos.y;
+      _a.y = clamp(9 * error - 6 * this.vel.y, -G, 16);
+    } else {
+      this.holdAltitude = null;
+    }
     this.accelBody.copy(_a).applyQuaternion(_qi);
     this.vel.addScaledVector(_a, dt);
     this.pos.addScaledVector(this.vel, dt);

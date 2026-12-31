@@ -10,40 +10,8 @@
 <body>
 <canvas id="c"></canvas>
 <canvas id="hudc"></canvas>
-<div id="intro">
-  <div class="card">
-    <header class="brand">
-      <h1 aria-label="Khamsin">
-        <svg viewBox="0 0 586 70" fill="none" stroke="currentColor" stroke-width="3.6" aria-hidden="true">
-          <path d="M3 3V67M56 3 14 35 56 67M97 3V67M151 3V67M97 35H151M188 67 221 5 254 67M292 67V6L323 46 354 6V67M448 13C437 0 395 -1 395 20C395 40 449 28 449 50C449 71 406 71 393 57M491 20V67M531 67V5L583 65V3"/>
-          <circle cx="491" cy="7" r="5" fill="currentColor" stroke="none"/>
-          <path d="M210 50H232" stroke-width="1.7"/>
-        </svg>
-      </h1>
-      <div class="brand-line"><i></i>Golden hour fighter<i></i></div>
-    </header>
-    <div class="section-title">Select mission <span id="progress"></span></div>
-    <div id="sorties" role="group" aria-label="Select a mission"></div>
-    <p id="brief" aria-live="polite"></p>
-    <div class="launch">
-      <div id="loading"><div class="track"><div id="bar"></div></div><p id="stage">Starting</p></div>
-      <button id="begin" class="hide">Launch fighter <svg viewBox="0 0 40 12" aria-hidden="true"><path d="M0 6h38L30 1m8 5-8 5"/></svg></button>
-    </div>
-    <span id="record"></span>
-    <details class="flight-help"><summary>Flight controls</summary>
-    <p class="touch-help">Use the stick to pitch and bank. Drag the glass to look around. Hold Dash to accelerate or Brake to slow. Hold Guns and drag to aim.</p>
-    <div class="keys">
-      <div><b>W S · A D</b><span>pitch · bank</span></div>
-      <div><b>Q E</b><span>turn on the spot</span></div>
-      <div><b>Space · X</b><span>climb / descend</span></div>
-      <div><b>Shift / B</b><span>dash / wing brake</span></div>
-      <div><b>Click · J</b><span>hold to sweep fire</span></div>
-      <div><b>Right-click · K</b><span>cannon</span></div>
-      <div><b>Mouse</b><span>aim · Alt-drag to look</span></div>
-      <div><b>C · G</b><span>camera · options</span></div>
-    </div>
-    </details>
-  </div>
+<div id="intro" role="status" aria-label="Loading flight">
+  <div class="track"><div id="bar"></div></div>
 </div>
 <div id="status" class="hide" aria-live="polite">
   <div class="hull">Hull<div id="hp" title="Hull"><i id="hpFill"></i></div></div>
