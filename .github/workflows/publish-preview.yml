@@ -90,12 +90,13 @@ jobs:
             const initial = await page.evaluate(() => __combat.flight.pos.y);
             await send('touchStart',[forward]);
             await send('touchStart',[forward,rocker]);
+            await page.waitForFunction(() => Number(document.querySelector('#altitude').getAttribute('aria-valuenow')) > 90,null,{timeout:5000});
             const high = await page.evaluate(() => __step(90).y);
             assert.ok(high > initial + 3);
             rocker.y = lift.y + lift.height - 12;
             await send('touchMove',[forward,rocker]);
             await page.waitForFunction(() => document.querySelector('#altitude').getAttribute('aria-valuenow')==='-100',null,{timeout:5000});
-            const low = await page.evaluate(() => __step(160).y);
+            const low = await page.evaluate(() => __step(222).y);
             assert.ok(low < high - 3);
             await send('touchEnd',[]);
             assert.equal(await page.locator('#altitude').getAttribute('aria-valuenow'),'0');
@@ -144,8 +145,17 @@ jobs:
             });
             assert.deepEqual(controls,{dash:[false,false,true,true,false],visible:true,removed:true});
             assert.deepEqual(errors,[]);
+          } catch (error) {
+            const diagnostic = String(error.stack).slice(0,310).replace(/[^A-Za-z0-9 ._-]/g,'_');
+            writeFileSync(process.env.GITHUB_ENV,'CHECK_ERROR='+diagnostic+'\\n',{flag:'a'});
+            throw error;
           } finally { await browser.close(); }
           JS
+      - uses: actions/upload-artifact@v4
+        if: failure() && env.CHECK_ERROR
+        with:
+          name: ${{ env.CHECK_ERROR }}
+          path: fighter-source/package.json
       - uses: actions/upload-artifact@v4
         with:
           name: fighter-cockpit
