@@ -5,12 +5,12 @@ import { SURFACE_SAMPLING } from './surface-sampling.js';
 import { loadCitadel, HM_HALF, HM_CX, HM_CZ } from './citadel.js';
 
 export const TIME_OF_DAY = {
-  dawn: { direction: [0.92, 0.12, -0.39], color: [3.2, 1.88, 1.17], daylight: 0.09 },
-  noon: { direction: [-0.34, 0.88, -0.32], color: [3.73, 3.52, 3.13], daylight: 1.0 },
-  afternoon: { direction: [-0.90, 0.31, 0.31], color: [3.91, 3.14, 2.18], daylight: 0.45 },
+  dawn: { direction: [0.94, 0.22, 0.27], color: [4.3, 2.74, 1.63], daylight: 0.09 },
+  noon: { direction: [0.42, 0.84, 0.35], color: [3.73, 3.52, 3.13], daylight: 1.0 },
+  afternoon: { direction: [-0.71, 0.59, 0.38], color: [3.91, 3.14, 2.18], daylight: 0.45 },
   // Cross-light the south facade from the west, above the canyon rim.
   rim: { direction: [-0.83, 0.34, 0.44], color: [4.55, 3.30, 2.13], daylight: 0.19 },
-  sunset: { direction: [0.182, 0.220, -0.958], color: [3.85, 2.57, 1.34], daylight: 0 },
+  sunset: { direction: [-0.94, 0.19, 0.31], color: [4.55, 2.64, 1.26], daylight: 0 },
   dusk: { direction: [0.18, -0.043, -0.982], color: [0, 0, 0], daylight: -1 },
 };
 
@@ -53,14 +53,14 @@ float vnoise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
 vec3 skyBase(vec3 d){
   float mu = max(dot(d, uSunDir), 0.0);
   float h = max(d.y, 0.0);
-  vec3 zen = vec3(0.073, 0.113, 0.168);
-  vec3 mid = vec3(0.235, 0.263, 0.298);
+  vec3 zen = vec3(0.135, 0.145, 0.155);
+  vec3 mid = vec3(0.345, 0.325, 0.298);
   vec3 hor = vec3(0.71, 0.605, 0.49);
   vec3 c = mix(zen, mid, exp(-h*3.2));
   c = mix(c, hor, exp(-h*13.0));
   float day = max(uDaylight, 0.0), dusk = max(-uDaylight, 0.0);
   vec3 clearSky = mix(vec3(0.21, 0.36, 0.54), vec3(0.82, 0.84, 0.81), exp(-h*4.0));
-  c = mix(c, clearSky, day*0.70);
+  c = mix(c, clearSky, day*0.45);
   vec3 duskSky = mix(vec3(0.050, 0.061, 0.087), vec3(0.16, 0.109, 0.089), exp(-h*10.0));
   c = mix(c, duskSky, dusk);
   c += vec3(1.0, 0.68, 0.38) * mix(1.0, 0.44, abs(uDaylight)) * (0.13*pow(mu, 7.0) + 1.38*pow(mu, 160.0)) * (0.20 + 0.80*exp(-h*5.0));
@@ -72,7 +72,7 @@ vec3 fogColor(vec3 d){
   vec3 ambient = vec3(0.34, 0.287, 0.225);
   ambient = mix(ambient, vec3(0.67, 0.70, 0.71), max(uDaylight, 0.0));
   ambient = mix(ambient, vec3(0.091, 0.089, 0.105), max(-uDaylight, 0.0));
-  ambient = mix(ambient,vec3(0.32,0.367,0.43),0.65*(1.0-abs(uDaylight)));
+  ambient = mix(ambient,vec3(0.43,0.387,0.33),0.65*(1.0-abs(uDaylight)));
   return ambient + vec3(0.33,0.245,0.15)*pow(mu, 28.0)*(1.0-abs(uDaylight)*0.78);
 }
 float windDust(vec3 p){
@@ -140,6 +140,10 @@ vec3 applyFog(vec3 col, vec3 wp){
   vec3 airLight = fogColor(dir);
   vec3 dustLight = airLight*vec3(0.88,0.78,0.66) + uSunColor*(0.014+0.080*pow(mu,32.0));
   dust += airborneSand(dir,dist);
+  // Fine airborne silt accumulates across the valley below the high keep.
+  float basin = exp(-max(0.0,wp.y)*0.0045);
+  float veil = smoothstep(100.0,1550.0,dist)*basin*uDust;
+  dust += veil * 0.42;
   float total = haze + dust;
   vec3 scatter = mix(airLight, dustLight, dust/max(total, 1e-4));
   float transmittance = exp(-total);
@@ -684,8 +688,8 @@ void main(){
   vec3 amb = A * fill * vec3(0.51,0.56,0.66) + B*uSunColor*mix(0.18,0.33,recess);
   amb *= mix(0.68,1.0,recess);
   // Fade fine slats towards a common luminance at their aliasing limit.
-  float farGrille = smoothstep(1.15,3.8,pixelSpan);
-  if(type>5.5 && type<6.5) alb += vec3(0.115,0.096,0.079)*farGrille;
+  float farGrille = smoothstep(0.52,2.6,pixelSpan);
+  if(type>5.5 && type<6.5) alb += vec3(0.17,0.139,0.108)*farGrille;
   alb *= 1.0-0.30*isFin*farGrille;
   if(dist<950.0 && isRoof>0.1) {
     float courtAO = heightAO(vW,Ng);
@@ -714,6 +718,10 @@ void main(){
   float sheen = pow(max(dot(normalize(uSunDir + eye), N), 0.0), 28.0)
     * wornEdge * sh * smoothstep(0.0, 0.17, dot(Ng,uSunDir)) * (1.0 - sandAmt*0.8);
   vec3 col = alb * (uSunColor * ndl * sh + amb) + uSunColor * sheen * mix(0.14, 0.42, step(7.5,type));
+  // Diffuse skylight softens subpixel openings without filling the portal.
+  float screen = max(isFin, step(5.5,type)*step(type,6.5));
+  float aperture = smoothstep(65.0,100.0,abs(vW.x+90.0));
+  col += vec3(0.125,0.102,0.082)*screen*farGrille*aperture;
   col += alb * boomLight(vW, N);
   outColor = vec4(applyFog(col, vW), 1.0);
 }`;
@@ -755,7 +763,7 @@ function loadTex(loader, name, srgb, aniso, extension) {
   });
 }
 
-export async function buildWorld(renderer, quality, progress) {
+export async function buildWorld(renderer, quality, progress, initialSun = TIME_OF_DAY.rim) {
   const scene = new THREE.Scene();
   const loader = new THREE.TextureLoader();
   const an = Math.min(renderer.capabilities.getMaxAnisotropy(), quality.aniso);
@@ -765,7 +773,6 @@ export async function buildWorld(renderer, quality, progress) {
   await Promise.all(names.map(async ([n, s, extension = 'jpg']) => { T[n] = await loadTex(loader, n, !!s, an, extension); progress('materials', ++done / names.length); }));
 
   await progress('terrain', 0);
-  const initialSun = TIME_OF_DAY.rim;
   const sunDirection = new THREE.Vector3().fromArray(initialSun.direction).normalize();
   const sunColor = new THREE.Vector3().fromArray(initialSun.color);
   const land = await loadTerrain(sunDirection);

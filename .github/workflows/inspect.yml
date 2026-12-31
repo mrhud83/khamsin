@@ -34,13 +34,18 @@ jobs:
             await page.waitForFunction(() => window.__ready, null, {timeout:360000});
             assert.equal(await page.locator('#begin,#intro h1').count(),0);
             assert.equal(await page.evaluate(() => __combat.sortie.id),'endless');
-            await page.evaluate(() => __shot({view:'cockpit',frames:1}));
-            await page.screenshot({path:'pilot.jpg',quality:94});
+            for (const name of ['pilot','side','third']) {
+              await page.evaluate(again => {
+                if (again) {__combat.flight.crash(); __step(1);}
+                __shot({view:'cockpit',frames:1});
+              },name!=='pilot');
+              await page.screenshot({path:name+'.jpg',quality:94});
+            }
             assert.deepEqual(errors,[]);
           } finally {await browser.close();}
           JS
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -f pilot.jpg
+          git add -f pilot.jpg side.jpg third.jpg
           git commit -m 'Review mobile cockpit frame'
           git push origin HEAD:refs/heads/pilot-frame-${{ github.run_id }}

@@ -63,7 +63,7 @@ let view = 'chase', started = false, paused = false;
 const fire = { mg: false, cannon: false, mouseMg: false, mouseCannon: false, btnMg: false, btnCannon: false };
 let combat = null, recorder = null;
 let exposureEV = 0.15;
-const touch = { l: null, r: null, lx: 0, ly: 0, boost: false, brake: 0 };
+const touch = { l: null, r: null, lx: 0, ly: 0, speed: 0.23, brake: 0 };
 addEventListener('keydown', (e) => {
   if (e.repeat || !started) return;
   if(combat?.sortie?.done||combat?.overShown){
@@ -105,7 +105,7 @@ function toggleScene(open = $('scene-panel').hidden) {
   releasePointer();
   for (const code in keys) keys[code] = false;
   resetStick();
-  resetAltitude();
+  speedPointer = null;
   touch.r = null;
   touch.brake = 0;
   for (const k in fire) fire[k] = false;
@@ -162,50 +162,42 @@ canvas.addEventListener('wheel', (e) => { chaseDist = Math.max(12, Math.min(90, 
 function resetStick() {
   touch.l = null;
   touch.lx = touch.ly = 0;
-  touch.boost = false;
-  $('stick').classList.remove('dashing');
   $('knob').style.transform = '';
 }
-const altitude = $('altitude');
-let liftPointer = null;
-function setAltitude(value) {
-  touch.lift = value;
-  altitude.style.setProperty('--lift', (-value * 34) + 'px');
-  altitude.classList.toggle('active', value !== 0);
-  altitude.setAttribute('aria-valuenow', Math.round(value * 100));
-}
-function resetAltitude() {
-  liftPointer = null;
-  setAltitude(0);
+const speedControl = $('speed');
+let speedPointer = null;
+function setSpeed(value) {
+  touch.speed = THREE.MathUtils.clamp(value, 0, 1);
+  speedControl.style.setProperty('--offset', (0.5-touch.speed)*72 + 'px');
+  speedControl.classList.toggle('active', touch.speed >= 0.96);
+  speedControl.setAttribute('aria-valuenow', Math.round(touch.speed*100));
+  speedControl.firstElementChild.textContent = Math.round(touch.speed*100) + '%';
 }
 function bindTouch() {
-  function adjustAltitude(event) {
-    if (liftPointer !== event.pointerId) return;
-    const rect = altitude.getBoundingClientRect();
-    const delta = (rect.top + rect.height/2 - event.clientY) / 37;
-    setAltitude(Math.sign(delta) * THREE.MathUtils.smoothstep(Math.abs(delta), 0.10, 1));
+  function adjustSpeed(event) {
+    if (speedPointer !== event.pointerId) return;
+    const rect = speedControl.getBoundingClientRect();
+    setSpeed(0.5 + (rect.top + rect.height/2 - event.clientY) / 72);
   }
-  altitude.addEventListener('pointerdown', event => {
-    if (liftPointer !== null) return;
-    liftPointer = event.pointerId;
-    altitude.setPointerCapture(liftPointer);
-    adjustAltitude(event);
+  speedControl.addEventListener('pointerdown', event => {
+    if (speedPointer !== null) return;
+    speedPointer = event.pointerId;
+    speedControl.setPointerCapture(speedPointer);
+    adjustSpeed(event);
   });
-  altitude.addEventListener('pointermove', adjustAltitude);
+  speedControl.addEventListener('pointermove', adjustSpeed);
   for (const name of ['pointerup','pointercancel','lostpointercapture']) {
-    altitude.addEventListener(name, event => {
-      if (event.pointerId === liftPointer) resetAltitude();
+    speedControl.addEventListener(name, event => {
+      if (event.pointerId === speedPointer) speedPointer = null;
     });
   }
-  altitude.addEventListener('keydown', event => {
+  speedControl.addEventListener('keydown', event => {
     if (!['ArrowUp','ArrowDown'].includes(event.code)) return;
     event.stopPropagation();
     event.preventDefault();
-    setAltitude(event.code === 'ArrowUp' ? 1 : -1);
+    setSpeed(touch.speed + (event.code === 'ArrowUp' ? 0.05 : -0.05));
   });
-  altitude.addEventListener('keyup', resetAltitude);
-  altitude.addEventListener('blur', resetAltitude);
-  addEventListener('blur', resetAltitude);
+  addEventListener('blur', () => { speedPointer = null; });
   const pad = $('stick'), knob = $('knob');
   function setStick(t) {
     const rect = pad.getBoundingClientRect();
@@ -220,9 +212,6 @@ function bindTouch() {
     const response = amount * (0.52 + 0.48 * amount) / Math.max(distance, 0.09);
     touch.lx = dx * response;
     touch.ly = dy * response;
-    // A wider release threshold lets the pilot steer through a dash.
-    touch.boost = touch.boost ? dy <= -0.76 && y < -0.55 : dy <= -0.95 && y < -0.80;
-    pad.classList.toggle('dashing', touch.boost);
     const travel = radius - knob.offsetWidth / 2;
     knob.style.transform = `translate(${x * travel}px,${y * travel}px)`;
   }
@@ -272,21 +261,13 @@ function readInput(dt) {
   let y = k('KeyQ') - k('KeyE');
   let l = k('Space') - (k('ControlLeft') | k('KeyX') | k('KeyZ'));
   let b = k('ShiftLeft') | k('ShiftRight');
-  inp.levelFlight = touch.l !== null && touch.ly < 0 && !l && !p;
   if (touch.l !== null) {
-    // Forward controls thrust. Pulling back still raises the nose.
-    const climb = Math.max(0, touch.ly);
-    const throttle = Math.max(0, -touch.ly);
-    p += (climb * 0.52 - flight.pitch) * 2.7;
+    // Screen up points the nose up. At hover the same stroke commands lift.
+    const pitch = -touch.ly;
+    p += (pitch * 0.64 - flight.pitch) * 3.1;
     r += (touch.lx * 0.96 + flight.roll) * 2.35;
     y -= touch.lx * 0.75;
-    b = Math.max(b, touch.boost ? 1 : throttle * 0.72);
-    const hover = 1 - THREE.MathUtils.smoothstep(flight.fwdSpeed, 4, 22);
-    l += Math.max(hover * climb, flight.agl < 3 ? throttle : 0);
-  }
-  if (touch.lift) {
-    l = touch.lift;
-    p = -flight.pitch * 2.7;
+    l += pitch * (1 - THREE.MathUtils.smoothstep(flight.fwdSpeed, 4, 22));
   }
   const gp = navigator.getGamepads ? navigator.getGamepads()[0] : null;
   if (gp) {
@@ -295,9 +276,10 @@ function readInput(dt) {
     l += (gp.buttons[7] ? gp.buttons[7].value : 0) - (gp.buttons[6] ? gp.buttons[6].value : 0); b = Math.max(b, gp.buttons[0] && gp.buttons[0].pressed ? 1 : 0);
   }
   inp.brake = !!(k('KeyB') || touch.brake || gp?.buttons[3]?.pressed);
+  inp.targetSpeed = coarse && !b ? touch.speed * 200 : null;
+  if (coarse) b = Math.max(b, touch.speed);
   if (inp.brake) b = 0;
-  inp.dash = !inp.brake && (touch.boost || b >= 1);
-  if (l || inp.brake) inp.levelFlight = false;
+  inp.dash = b >= 0.96;
   fire.mg = !!(keys.KeyJ || keys.Enter || fire.mouseMg || fire.btnMg || (gp && gp.buttons[5] && gp.buttons[5].pressed) || (gp && gp.buttons[2] && gp.buttons[2].pressed));
   fire.cannon = !!(keys.KeyK || fire.mouseCannon || fire.btnCannon || (gp && gp.buttons[4] && gp.buttons[4].pressed) || (gp && gp.buttons[1] && gp.buttons[1].pressed));
   const cl = (v) => Math.max(-1, Math.min(1, v));
@@ -328,7 +310,20 @@ const tmpV = new THREE.Vector3(), tmpV2 = new THREE.Vector3(), tmpQ = new THREE.
 
 const selected=sorties.find(mission => mission.id === 'endless');
 let hintRemaining = 0;
+const lighting = ['dawn','noon','afternoon','rim','sunset'];
+let timeOfDay = lighting[Math.floor(Math.random() * lighting.length)];
+let refreshSky;
+function changeLight() {
+  const alternatives = lighting.filter(name => name !== timeOfDay);
+  timeOfDay = alternatives[Math.floor(Math.random() * alternatives.length)];
+  world.setTimeOfDay(TIME_OF_DAY[timeOfDay]);
+  sunLight.color.fromArray(TIME_OF_DAY[timeOfDay].color).multiplyScalar(1 / 2.7);
+  combat.fx.clearSunCache();
+  refreshSky();
+}
 function restartMission(){
+  if (started) changeLight();
+  setSpeed(0.23);
   if (!started) {
     hintRemaining = 6;
     document.body.classList.add('show-controls');
@@ -386,7 +381,7 @@ async function init() {
     bar.style.width = Math.round(done * 100) + '%';
     await new Promise(resolve => setTimeout(resolve, 16));
   };
-  world = await buildWorld(renderer, quality, progress);
+  world = await buildWorld(renderer, quality, progress, TIME_OF_DAY[timeOfDay]);
   Mfd.solids = world.solids.filter((b) => b[2] * b[3] > 9000);
   await progress('aircraft', 0);
 
@@ -411,14 +406,15 @@ async function init() {
     acScene.environment = envTarget.texture;
     previous?.dispose();
   }
-  refreshReflections();
+  refreshSky = refreshReflections;
+  refreshSky();
   craft = buildAircraft(renderer, cubeRT.texture, quality, world.sunDirection);
   craft.glassMat.uniforms.uGround = world.shared.uHM;
   const center = world.shared.uHMC.value;
   craft.glassMat.uniforms.uMap.value.set(center.x,center.y,0.5/world.shared.uHMHalf.value);
   await craft.ready;
   acScene.add(craft.root);
-  sunLight = new THREE.DirectionalLight(new THREE.Color().fromArray(TIME_OF_DAY.rim.color).multiplyScalar(1 / 2.7), 2.7 * Math.PI);
+  sunLight = new THREE.DirectionalLight(new THREE.Color().fromArray(TIME_OF_DAY[timeOfDay].color).multiplyScalar(1 / 2.7), 2.7 * Math.PI);
   sunLight.castShadow = true; sunLight.shadow.mapSize.set(quality.acShadow, quality.acShadow);
   const sc = sunLight.shadow.camera; sc.left = -15; sc.right = 15; sc.top = 15; sc.bottom = -15; sc.near = 1; sc.far = 60; sc.updateProjectionMatrix();
   sunLight.shadow.bias = -0.0006; sunLight.shadow.normalBias = 0.019; sunLight.shadow.radius = 1.6;
@@ -454,50 +450,6 @@ async function init() {
   window.__ready = true;
   last = performance.now();
   if (!window.__hold) requestAnimationFrame(frame);
-}
-
-function bindSceneControls(refreshReflections) {
-  const timeSelect = $('scene-time'), dust = $('scene-dust'), exposure = $('scene-exposure');
-  let timeOfDay = 'rim';
-  timeSelect.value = timeOfDay;
-  let pending = 0;
-  function updateTime() {
-    cancelAnimationFrame(pending);
-    if (timeSelect.value === timeOfDay) return;
-    // Let the select paint before loading the new terrain shadows.
-    pending = requestAnimationFrame(() => {
-      timeOfDay = timeSelect.value;
-      world.setTimeOfDay(TIME_OF_DAY[timeOfDay]);
-      sunLight.color.setRGB(world.sunColor.x, world.sunColor.y, world.sunColor.z).multiplyScalar(1 / 2.7);
-      sunVis = world.sunAt(flight.pos);
-      combat.fx.clearSunCache();
-      refreshReflections();
-    });
-  }
-  function updateLevels() {
-    $('angle-value').value = pilotAngle.value + '°' + (pilotAngle.value === '74' ? ' · Wide' : '');
-    world.shared.uDust.value = Number(dust.value) / 100;
-    exposureEV = Number(exposure.value);
-    $('scene-dust-value').value = dust.value + '%';
-    $('scene-exposure-value').value = (exposureEV > 0 ? '+' : '') + exposureEV.toFixed(1) + ' EV';
-  }
-  $('scene-toggle').addEventListener('click', () => toggleScene());
-  timeSelect.addEventListener('change', updateTime);
-  pilotAngle.addEventListener('input', updateLevels);
-  dust.addEventListener('input', updateLevels);
-  exposure.addEventListener('input', updateLevels);
-  cameraSelect.addEventListener('change', () => setView(cameraSelect.value));
-  $('scene-reset').addEventListener('click', () => {
-    timeSelect.value = 'rim';
-    $('sampling').value = 'standard'; pilotAngle.value = 74; weather.value = '1';
-    dust.value = 100;
-    exposure.value = 0;
-    lensSelect.value = 'auto';
-    chaseDist = 26;
-    updateTime();
-    updateLevels();
-    setView('cockpit');
-  });
 }
 
 // ------------------------------------------------------------------ frame
