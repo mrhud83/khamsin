@@ -9,7 +9,7 @@ export const TIME_OF_DAY = {
   noon: { direction: [-0.34, 0.88, -0.32], color: [3.73, 3.52, 3.13], daylight: 1.0 },
   afternoon: { direction: [-0.90, 0.31, 0.31], color: [3.91, 3.14, 2.18], daylight: 0.45 },
   // Just outside the left windscreen post at the starting heading.
-  rim: { direction: [-0.32, 0.214, -0.923], color: [4.85, 3.83, 2.81], daylight: 0.16 },
+  rim: { direction: [0.13, 0.114, -0.985], color: [4.95, 3.27, 1.90], daylight: 0.04 },
   sunset: { direction: [0.182, 0.220, -0.958], color: [3.85, 2.57, 1.34], daylight: 0 },
   dusk: { direction: [0.18, -0.043, -0.982], color: [0, 0, 0], daylight: -1 },
 };
@@ -138,7 +138,7 @@ vec3 applyFog(vec3 col, vec3 wp){
   // Use one forward lobe. A backlit bank should not amplify its own radiance.
   float mu = max(dot(dir, uSunDir), 0.0);
   vec3 airLight = fogColor(dir);
-  vec3 dustLight = airLight*vec3(0.88,0.78,0.66) + uSunColor*(0.018+0.043*pow(mu,65.0));
+  vec3 dustLight = airLight*vec3(0.88,0.78,0.66) + uSunColor*(0.014+0.080*pow(mu,32.0));
   dust += airborneSand(dir,dist);
   float total = haze + dust;
   vec3 scatter = mix(airLight, dustLight, dust/max(total, 1e-4));
@@ -385,22 +385,33 @@ void main(){
   // occlusion. Individual grain, ripples and multi-scale normal maps
   // are below a pixel here. Crossfade as the pilot closes in.
   // Keep the broad shadow and mineral values continuous through the LOD blend.
+  // Folded beds continue across adjacent faces. Talus collects at the toe,
+  // while wind-polished ridges expose lighter, more resistant sandstone.
+  float fold = vnoise(vW.xz / 475.0);
+  float bedHeight = vW.y + dot(vW.xz, vec2(0.059, -0.034)) + 42.0 * fold;
+  float hardBed = smoothstep(0.30, 0.73, vnoise(vec2(bedHeight/28.0, fold*2.6)));
+  float rockFace = smoothstep(0.045, 0.36, slope);
+  vec3 deposit = mix(vec3(0.76,0.70,0.65), vec3(1.12,1.08,1.03), hardBed);
   float highRock = smoothstep(95.0, 355.0, vW.y);
   vec3 ridgeTint = mix(vec3(1.0),vec3(0.68,0.72,0.79),outerLand*highRock*(1.0-vRelief));
   ridgeTint *= mix(vec3(1.0),vec3(0.77,0.73,0.69),highRock);
+  ridgeTint *= mix(vec3(1.0), deposit, rockFace*0.82);
   vec3 farColor = vec3(0.0);
   float distant = smoothstep(1750.0,3000.0,dist);
   if (distant>0.0) {
     float stone = smoothstep(0.04,0.42,slope+vRelief+smoothstep(90.0,370.0,vW.y));
     vec2 bed = vec2((vW.x-vW.z)*0.0017, vW.y*0.008+dot(vW.xz,vec2(0.001,-0.00068)));
-    float grain = textureLod(uRockC,bed,3.0).g;
+    bed += vec2(fold*0.72,fold*0.21);
+    float mip = clamp(log2(max(1.0,dist/360.0)),2.5,7.5);
+    float grain = textureLod(uRockC,bed,mip).g;
     vec3 rock = vec3(0.37,0.308,0.231)*(0.71+grain*0.66)*(1.12-0.34*relief.g);
     float channel = smoothstep(0.52,0.84,relief.g)*highRock*(1.0-vRelief);
     rock *= (1.0-0.26*channel) * mix(1.0,0.80+0.45*smoothstep(0.14,0.52,grain),highRock);
     vec3 sand = textureLod(uSandC,vW.xz/320.0,5.0).rgb*vec3(1.12,1.03,0.93);
     // Resolve broken strata in silhouette shadows with a broad rock normal.
-    vec2 facets = textureLod(uRockN,bed,3.0).xy*2.0-1.0;
-    vec3 face = normalize(Ng + vec3(facets.x,facets.y,-facets.x)*highRock*0.42);
+    vec2 facets = textureLod(uRockN,bed,mip).xy*2.0-1.0;
+    vec3 along = normalize(vec3(Ng.z + 0.0001,0.0,-Ng.x));
+    vec3 face = normalize(Ng + (along*facets.x + cross(Ng,along)*facets.y)*rockFace*0.33);
     float facing = max(0.0,dot(face,uSunDir))*smoothstep(-0.16,0.15,dot(Ng,uSunDir));
     vec3 direct = uSunColor*facing*mix(relief.r,1.0,vRelief)*cloudTransmission(vW);
     farColor = mix(sand,rock,stone)*ridgeTint*(direct+ambient(face,lm.g*(1.0-0.25*channel),vec3(0.67,0.525,0.34)));
@@ -717,7 +728,7 @@ void main(){
     c = mix(c, vec3(0.32, 0.293, 0.243)*(0.9 + 1.6*pow(mu, 18.0)), cl*(1.0 + min(uDaylight, 0.0)*0.85));
     // sun disc with limb darkening
     float ang = acos(clamp(dot(d, uSunDir), -1.0, 1.0));
-    float disc = (1.0-smoothstep(0.0095,0.0125,ang))*cloudTransmission(cameraPosition);
+    float disc = (1.0-smoothstep(0.0042,0.0062,ang))*cloudTransmission(cameraPosition);
     c += uDisc * uSunColor * 60.0 * disc * (0.6 + 0.4*sqrt(max(1.0 - ang*ang/0.000156, 0.0)));
   }
   float wall = airborneSand(d,4500.0)*(1.0-smoothstep(0.015,0.55,d.y));

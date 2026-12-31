@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Khamsin — flight missions</title>
+<title>Khamsin — Golden Hour Fighter</title>
 <meta name="claude:search" content="Khamsin is a browser dogfight: fly a dragonfly-winged aircraft around a vast stepped sandstone citadel and fight swarms of raider ornithopters with machine guns and cannon. Shot raiders burn, trail smoke and explode on impact. Fly from a detailed glazed cockpit with working instruments or from an outside chase view. Photoreal 3D, three.js, WebGL, ornithopter-style flapping-wing flying game.">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <link rel="stylesheet" href="./style.css">
@@ -20,14 +20,14 @@
           <path d="M210 50H232" stroke-width="1.7"/>
         </svg>
       </h1>
-      <div class="brand-line"><i></i>Ornithopter flight<i></i></div>
+      <div class="brand-line"><i></i>Golden hour fighter<i></i></div>
     </header>
     <div class="section-title">Select mission <span id="progress"></span></div>
     <div id="sorties" role="group" aria-label="Select a mission"></div>
     <p id="brief" aria-live="polite"></p>
     <div class="launch">
       <div id="loading"><div class="track"><div id="bar"></div></div><p id="stage">Starting</p></div>
-      <button id="begin" class="hide">Launch mission <svg viewBox="0 0 40 12" aria-hidden="true"><path d="M0 6h38L30 1m8 5-8 5"/></svg></button>
+      <button id="begin" class="hide">Launch fighter <svg viewBox="0 0 40 12" aria-hidden="true"><path d="M0 6h38L30 1m8 5-8 5"/></svg></button>
     </div>
     <span id="record"></span>
     <details class="flight-help"><summary>Flight controls</summary>
@@ -135,6 +135,7 @@
   </section>
 </div>
 <button id="recdot" type="button" aria-label="Stop recording"><i></i>REC &nbsp; / &nbsp; Stop</button>
+<div id="flight-hints" aria-label="Flight controls"><span><b>WASD</b> Fly</span><span><b>Q / E</b> Turn</span><span><b>Space / X</b> Lift</span><span><b>Shift / B</b> Dash / brake</span><span><b>J / K</b> Guns / cannon</span><span><b>C</b> Camera</span><span><b>G</b> Options</span></div>
 <div id="fire" class="hide">
   <button id="bCannon" type="button" aria-label="Cannon"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3 29 16 16 29 3 16Z"/><circle cx="16" cy="16" r="4"/></svg><span>Cannon</span></button>
   <button id="bGun" type="button" aria-label="Machine gun"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="11"/><path d="M16 0V10M16 22V32M0 16H10M22 16H32"/><circle cx="16" cy="16" r="1.8" fill="currentColor"/></svg><span>Guns</span></button>

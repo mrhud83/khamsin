@@ -62,7 +62,7 @@ const exteriorShots = {
 let view = 'chase', started = false, paused = false;
 const fire = { mg: false, cannon: false, mouseMg: false, mouseCannon: false, btnMg: false, btnCannon: false };
 let combat = null, recorder = null;
-let exposureEV = 0;
+let exposureEV = -0.13;
 const touch = { l: null, r: null, lx: 0, ly: 0, rx: 0, ry: 0, up: 0, down: 0, boost: 0, brake: 0 };
 addEventListener('keydown', (e) => {
   if (e.repeat || !started) return;
@@ -72,7 +72,7 @@ addEventListener('keydown', (e) => {
     return;
   }
   if (e.code === 'KeyG') { toggleScene(); return; }
-  if (e.code === 'KeyP') { recorder && recorder.toggle(); return; }
+  
   if (e.code === 'Escape' && !$('scene-panel').hidden) { toggleScene(false); return; }
   if (e.target instanceof Node && $('scene-panel').contains(e.target)) return;
   keys[e.code] = true;
@@ -226,7 +226,8 @@ const pilotAngle = $('pilot-angle');
 const weather = $('weather');
 const tmpV = new THREE.Vector3(), tmpV2 = new THREE.Vector3(), tmpQ = new THREE.Quaternion(), tmpE = new THREE.Euler();
 
-let selected=sorties[0];
+let selected=sorties.find(mission => mission.id === 'endless');
+let hintRemaining = 0;
 // Each insignia describes the manoeuvre through the same 36-unit aperture.
 const insignia={
   race:'M3 26H33M6 23V16A12 12 0 0 1 30 16V23M11 23V16A7 7 0 0 1 25 16V23M18 33V16M14 20L18 16L22 20',
@@ -272,6 +273,12 @@ function chooseMission(){
   $('begin').focus({preventScroll:true});
 }
 function restartMission(){
+  if (!started) {
+    hintRemaining = 6;
+    document.body.classList.add('show-controls');
+  }
+  tap = null;
+  aiming = false;
   toggleScene(false);
   started=true;
   $('intro').inert=true;
@@ -360,7 +367,8 @@ async function init() {
 
   flight = new Flight(world.groundHeight);
   combat = new Combat({ renderer, world, flight, craft, sound, acScene, quality, coarse });
-  bindSceneControls(refreshReflections);
+  world.shared.uDust.value = 1.12;
+  $('scene-toggle').addEventListener('click', () => toggleScene());
   bindFireButtons();
   $('gate-run').addEventListener('click', chooseMission);
   $('missions').addEventListener('click', chooseMission);
@@ -443,6 +451,10 @@ const state = {};
 let deathView = false;
 function simulate(dt) {
   if(combat.overShown)return;
+  if (hintRemaining > 0) {
+    hintRemaining = Math.max(0, hintRemaining - dt);
+    if (!hintRemaining) document.body.classList.remove('show-controls');
+  }
   readInput(dt);
   if (combat.downed && !combat.dead) { combat.downT = (combat.downT || 0) + dt; combat.downInput(inp, combat.downT); flight.assist = false; }
   if (!combat.downed && !combat.dead) flight.updateSkim(dt, inp.dash);
@@ -455,6 +467,7 @@ function simulate(dt) {
   if (beforeSweep < 0.88 && flight.sweep >= 0.88) sound.bump(0.54);
   if (beforeSweep > 0.42 && flight.sweep <= 0.42) sound.bump(0.38);
   if (!flight.crashed && world.course.blocked(flight.pos,flight.pos,2.6)) flight.crash();
+  if (flight.crashed) { restartMission(); return; }
   if (!prevGround && flight.onGround) sound.bump(0.3 + flight.hardLanding);
   if (combat.runGate >= 0 && !flight.crashed) combat.checkGate(beforeZ);
   if (!prevCrash && flight.crashed) sound.bump(1.6);
@@ -462,6 +475,7 @@ function simulate(dt) {
   // Use the last displayed camera so a click matches the image under the cursor.
   combat.pointer = tap || (aiming ? pointer : null);
   combat.update(dt, fire.mg || !!tap, fire.cannon, camW, view);
+  if (combat.health <= 0) { restartMission(); return; }
   const mission=combat.sortie;
   if(mission && mission.id!=='endless'){
     mission.tick(dt,combat);

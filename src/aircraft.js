@@ -216,7 +216,7 @@ function finishCabinMaterial(material, exposedMetal, dustRetention, localPart = 
           float gate = smoothstep(0.29, 0.74, key) * taper;
           float score = (1.0 - smoothstep(width, width + aa, abs(shape))) * gate;
           float lip = (1.0 - smoothstep(width, width + aa, abs(shape - width - 0.012))) * gate;
-          return vec2(score, lip);
+          return vec2(score, lip) * (1.0 - smoothstep(0.15, 0.65, length(fwidth(p))*scale));
         }
       `)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
@@ -242,6 +242,10 @@ function finishCabinMaterial(material, exposedMetal, dustRetention, localPart = 
         cut *= uExposedMetal*(0.20 + 0.80*max(contact, edge*0.92))*(0.68 + 0.52*broadWear);
         float polished = uExposedMetal*(edge*0.35 + contact*0.24)*smoothstep(0.42, 0.69, broadWear);
         float exposed = clamp(uExposedMetal*chips*0.87 + cut.y + polished, 0.0, 0.72);
+        // Handling leaves broad satin patches. Keep the footprint of exposed
+        // metal wide enough to resolve as the pilot looks across a panel.
+        float rubbed = contact * smoothstep(0.38,0.74,broadWear) * uExposedMetal;
+        roughnessFactor = mix(roughnessFactor,0.46,rubbed*0.52);
         diffuseColor.rgb *= (0.81 + 0.34*broadWear) * (1.0 - cut.x*0.48);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.139, 0.094, 0.054), dust);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.28, 0.245, 0.194), exposed);
@@ -655,6 +659,13 @@ export function buildAircraft(renderer, envCube, quality, sunDirection) {
     for (const x of [-0.31, 0.31]) {
       kit.box('frame', 0.027, 0.15, 0.116, x, -0.025, -0.044, 0, 0, 0, 0.009);
       kit.cyl('steel', 0.011, 0.012, 0.009, x*1.05, -0.054, -0.022, 0, 0, Math.PI / 2, 10);
+    }
+    // Riveted cheek plates and the wiring harness underneath the gauge tray.
+    for (const side of [-1,1]) {
+      kit.box('panel',0.038,0.19,0.14,side*0.283,-0.192,-0.014,0.22,0,0,0.007);
+      kit.cyl('steel',0.018,0.018,0.012,side*0.283,-0.218,0.064,Math.PI/2,0,0,8);
+      kit.tube('rubber',[v3(side*0.245,-0.153,0.015),v3(side*0.229,-0.256,0.047),
+        v3(side*0.161,-0.310,0.024),v3(side*0.122,-0.385,-0.052)],0.013,8,20);
     }
     // A rolled lip, binding and tied-down duct behind the instrument hood.
     kit.box('leatherB', 0.64, 0.032, 0.29, 0, 0.175, 0.045, 0.10, 0, 0, 0.014);

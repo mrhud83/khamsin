@@ -83,6 +83,7 @@ export class Combat {
     this.raiders.clear(); this.fx.clear();
     this.health = 100; this.kills = 0; this.wave = 0; this.breakT = 3.5; this.hurt = 0; this.warn = 0;
     this.downed = false; this.dead = false; this.deadT = 0; this.overShown = false;
+    this.spawnGuard = 8; this.repairDelay = 0;
     this.runGate = -1; this.downT = 0; this.bannerT = 0;
     this.shake = this.hitMark = this.mgT = this.canT = 0;
     this.$('banner').classList.remove('show');
@@ -117,6 +118,11 @@ export class Combat {
 
   // ---------------------------------------------------------------- frame
   update(dt, fireMG, fireCannon, cam, view) {
+    if (this.started) {
+      this.spawnGuard = Math.max(0, this.spawnGuard - dt);
+      this.repairDelay = Math.max(0, this.repairDelay - dt);
+      if (!this.repairDelay && this.health > 0) this.health = Math.min(100, this.health + 3 * dt);
+    }
     const fl = this.flight, fx = this.fx, gh = this.world.groundHeight;
     const q = fl.quat;
     const fwd = this._f.set(0, 0, -1).applyQuaternion(q);
@@ -229,7 +235,7 @@ export class Combat {
     this.updateOwnDamage(dt, view);
 
     // death: wait for the wreck to hit the ground
-    if ((fl.crashed || (this.downed && fl.onGround)) && !this.dead && this.started) this.wreck();
+    if ((fl.crashed || (this.downed && fl.onGround)) && !this.dead && this.started) this.dead = true;
     if (this.dead) { this.deadT += dt; if (this.deadT > 2.6 && !this.overShown) this.showOver(); }
 
     // warning lamp: flashes below 30% hull
@@ -411,10 +417,13 @@ export class Combat {
   }
   damagePlayer(n, from) {
     if (this.downed || this.dead || !this.started) return;
+    if (this.spawnGuard > 0) return;
+    this.repairDelay = 5;
+    n *= 0.36;
     this.health = Math.max(0, this.health - n);
     this.hurt = Math.min(1, this.hurt + 0.35 + n * 0.02);
     this.shake = Math.max(this.shake, 0.3 + n * 0.01);
-    if (this.health <= 0) this.goDown();
+    if (this.health <= 0) this.downed = true;
   }
   goDown() {
     this.downed = true;

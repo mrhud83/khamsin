@@ -164,3 +164,19 @@ body.rec.scene-open #recdot{display:none}
 }
 @media(max-height:490px){body.objective #banner{display:none}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+
+/* The fighter uses the physical instruments and a brief bottom control strip. */
+#intro .section-title,#sorties,#brief,#record,.flight-help,#banner,#status,
+#scene-panel > :not(h2):not(#resolution):not(.scene-readout:has(label[for="resolution"])),
+body:not(.touch) #fire { display:none!important }
+#scene-panel { width:min(280px,88vw); }
+#flight-hints { position:fixed; z-index:3; bottom:max(22px,env(safe-area-inset-bottom)); left:50%;
+  transform:translateX(-50%); width:max-content; max-width:92vw; display:flex; flex-wrap:wrap;
+  justify-content:center; gap:.45em 1.1em; border-radius:4px; padding:9px 14px;
+  background:#15100bc9; color:#dbccbb; font:12px/1.5 system-ui; pointer-events:none;
+  opacity:0; transition:opacity .75s; }
+#flight-hints b {color:#fff1cf}
+.show-controls:not(.touch):not(.scene-open) #flight-hints {opacity:1}
+.touch #stick,.touch #btns,.touch #fire {opacity:0;transition:opacity .65s}
+.touch.show-controls #stick,.touch.show-controls #btns,.touch.show-controls #fire,
+.touch #stick:active,.touch #btns:active,.touch #fire:active {opacity:1}

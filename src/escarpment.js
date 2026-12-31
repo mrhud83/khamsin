@@ -75,7 +75,11 @@ export function rockRelief(x, z) {
     const bench = fade((0.51-slab)/0.16) * fade((1.13-r)/0.07) * fade((r-0.73)/0.16);
     const fragments = fade((1.16 - r) / 0.13) * fade((r - 0.78) / 0.19)
       * fade((chip - 0.48) / 0.40) * 0.025 + bench * (0.034 + 0.022*chip);
-    relief = Math.max(relief, f.height * (talus + lowerBed + middleBed + cap + fragments
+    // Water follows joints through the soft beds and fans out near the foot.
+    const drainage = noise(u*5.3 + wide*1.3 + f.seed, v*2.2);
+    const slot = 1 - fade(Math.abs(drainage - 0.49) / (0.047 + 0.045*r));
+    const incision = slot * fade((r-0.28)/0.30) * fade((1.19-r)/0.28);
+    relief = Math.max(relief, f.height * (talus - 0.104*incision + lowerBed + middleBed + cap + fragments
       + crown * fade((1.21 - r) / 0.58)));
   }
   const edge = Math.min(x - cliffBounds.west, cliffBounds.east - x, z - cliffBounds.north, cliffBounds.south - z);
