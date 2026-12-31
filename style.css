@@ -180,10 +180,6 @@ body:not(.touch) #fire { display:none!important }
 body.touch #fire.hide + #touchui {display:none}
 #stick {bottom:max(6vmin,env(safe-area-inset-bottom));width:clamp(106px,31vw,138px);height:auto;aspect-ratio:1}
 #knob {top:calc(50% - 24px);left:calc(50% - 24px)}
-#stick::before {content:"";position:absolute;inset:3px;border-radius:50%;border:3px solid transparent;
-  border-top-color:#ffdda1b5;clip-path:polygon(19% 0,81% 0,50% 50%)}
-#stick.dashing::before {border-top-color:#ffc674}
-#stick.dashing #knob {background:#c58238c9;border-color:#ffe1ac;box-shadow:0 0 13px #ffc26970}
 @media(max-width:360px) {
   #stick {left:10px}
   #btns {right:98px}
@@ -201,20 +197,18 @@ body #intro {
 #intro .track {width:min(32vw,168px);height:1px;margin:0;background:#b68e5c38}
 #bar {background:#ffe0a8;box-shadow:0 0 9px #f79e48,0 0 24px #f79e4880}
 
-#altitude {
-  width:50px;height:108px;border:1px solid #fff0d680;border-radius:26px;
-  background:#160f0966;color:#fff4e2;display:grid;place-items:center;
-  touch-action:none;user-select:none;position:relative;
+#speed {
+  width:50px;height:116px;border:1px solid #fff0d680;border-radius:26px;
+  background:linear-gradient(180deg,#ac733d61,#100d0b99);color:#fff4e2;
+  display:grid;place-items:center;touch-action:none;user-select:none;position:relative;
 }
-#altitude::before,#altitude::after {
-  content:"";position:absolute;width:10px;height:10px;
-  border:solid currentColor;border-width:1.5px 1.5px 0 0;
-}
-#altitude::before {top:16px;transform:rotate(-45deg)}
-#altitude::after {bottom:16px;transform:rotate(135deg)}
-#altitude span {
+#speed::before,#speed::after {position:absolute;width:100%;text-align:center;font:14px var(--mono)}
+#speed::before {content:"+";top:6px}
+#speed::after {content:"−";bottom:6px}
+#speed span {
   display:grid;place-items:center;width:40px;height:32px;border-radius:18px;
-  background:#473725e0;border:1px solid #ffe5bd99;font:10px var(--mono);
-  letter-spacing:.1em;transform:translateY(var(--lift,0px));z-index:1;
+  background:#473725f5;border:1px solid #ffe5bd99;font:10px var(--mono);
+  transform:translateY(var(--offset,0px));z-index:1;pointer-events:none;
 }
-#altitude.active span {background:#966438;border-color:#ffdfa7}
+#speed.active span {background:#966438;border-color:#ffdfa7}
+#speed-label {position:absolute;top:-15px;color:#ffedd1;font:9px var(--mono);letter-spacing:.12em;text-shadow:0 1px 3px #100803}

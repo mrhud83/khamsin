@@ -170,6 +170,39 @@ export function buildCityDetails() {
     pier(-70+side*247,45,201,276,48,34,38);
   }
 
+  // Heavy battered walls have a sloping base and a recessed joint below
+  // each coping. The projecting caps cast real shadows across the terraces.
+  function bastion(x, z, bottom, top, width, depth, rake) {
+    const height = top-bottom;
+    const mass = new RoundedBoxGeometry(width,height,depth,1,1.2);
+    const pos = mass.attributes.position;
+    for (let i=0;i<pos.count;i++) {
+      const t = pos.getY(i)/height + 0.5;
+      pos.setX(i,pos.getX(i)*(1-2*rake*t/width));
+      pos.setZ(i,pos.getZ(i)*(1-2*rake*t/depth));
+    }
+    add(mass,x,bottom+height/2,z,0);
+    const w = width-2*rake, d = depth-2*rake;
+    block(x,top+1.6,z,w-4,3.5,d-4,8);
+    block(x,top+5,z,w+6,4.2,d+6,0,0.65);
+  }
+  bastion(-95,-230,333,424,351,256,24);
+  bastion(-95,-230,430,449,282,187,7);
+  block(-95,456,-230,267,2,169,0,0.45);
+  for (const side of [-1,1]) {
+    // Extend the upper shield to the coping with a deep central cleft.
+    apron(side,[353,-35],[424,-111],49,221,68,0);
+    block(-95+side*91,427,-114,123,7,44,0,0.8);
+    bastion(-79+side*241,-163,258,329,138,317,22);
+    bastion(-56+side*364,-122,173,247,147,394,25);
+    bastion(-40+side*498,-85,111,182,135,480,20);
+    // Anchor the tall screens and break the lower grille into galleries.
+    for (const [x,w] of [[116,56],[312,109],[552,88]]) {
+      pier(side*x,351,18,128,w,70,61);
+      block(side*x,131,263,w*0.79,6,110,0,0.7);
+    }
+  }
+
   const merged = mergeGeometries(pieces);
   for (const geometry of pieces) geometry.dispose();
   return merged;

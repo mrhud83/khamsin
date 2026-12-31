@@ -17,12 +17,11 @@ export class Flight {
     this.reset();
   }
   reset() {
-    const x = -238, z = 1065, heading = -0.205;
-    this.pos.set(x, Math.max(168, this.ground(x, z) + 58), z);
+    const x = 435, z = 685, heading = 0.596;
+    this.pos.set(x, Math.max(390, this.ground(x, z) + 58), z);
     this.quat.setFromEuler(_e.set(0, heading, 0, 'YXZ'));
     this.vel.set(0, 0, -46).applyQuaternion(this.quat); this.rates.set(0, 0, 0);
     this.charge = this.surge = this.terrainAlert = 0;
-    this.holdAltitude = null;
     this.dashHeld = false; this.brake = 0;
     this.power = 0.45; this.beat = 7; this.sweep = 0; this.onGround = false; this.crashed = false; this.crashT = 0;
     this.pitch = 0; this.roll = 0; this.heading = heading; this.vs = 0; this.speed = 46; this.agl = this.pos.y - GEAR - this.ground(x, z); this.fwdSpeed = 46; this.hardLanding = 0;
@@ -97,7 +96,15 @@ export class Flight {
     // Carry speed after a dive or dash, but leave slow approaches and hover alone.
     const cruise = this.assist && !this.onGround && !inp.brake
       ? 4.9 * THREE.MathUtils.smoothstep(this.fwdSpeed, 16, 34) : 0;
-    _a.addScaledVector(_f, cruise + boost * (44 - cruise) + this.surge * 58);
+    let thrust = cruise + boost * (44 - cruise);
+    if (inp.targetSpeed != null && !inp.brake) {
+      // Balance nose-on drag at the selected speed, with a bounded response
+      // to throttle changes. Leave room for the charged skim surge.
+      const target = inp.targetSpeed;
+      const dragAtTarget = target * (0.0017 * target + 0.035);
+      thrust = clamp(dragAtTarget + (target - this.fwdSpeed) * 0.95, -32, 84);
+    }
+    _a.addScaledVector(_f, thrust + this.surge * 58);
     // Match the assisted turn rate with lateral thrust so the nose and path agree.
     if (this.assist && rush > 0) {
       const side = -turn * 1.4*rush;
@@ -113,15 +120,6 @@ export class Flight {
     const drag = this.brake * Math.min(2.6, 22 / Math.max(1,horizontal) + 0.0054*horizontal);
     _a.x -= this.vel.x * drag;
     _a.z -= this.vel.z * drag;
-    // Compensate for vertical thrust and bank while the thumb commands speed.
-    // Keep the captured altitude through the entire stroke, including dash.
-    if (inp.levelFlight && !this.onGround) {
-      this.holdAltitude ??= this.pos.y;
-      const error = this.holdAltitude - this.pos.y;
-      _a.y = clamp(9 * error - 6 * this.vel.y, -G, 16);
-    } else {
-      this.holdAltitude = null;
-    }
     this.accelBody.copy(_a).applyQuaternion(_qi);
     this.vel.addScaledVector(_a, dt);
     this.pos.addScaledVector(this.vel, dt);
