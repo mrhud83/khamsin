@@ -294,7 +294,7 @@ function glassMaterial(envCube, dirt, sunDirection) {
     blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
     uniforms: { uCracks: { value: fractureMask() }, uDamage: { value: 0 },
       uGround: { value: null }, uMap: { value: new THREE.Vector3() },
-      uEnv: { value: envCube }, uDirt: { value: dirt }, uSunDir: { value: sunDirection }, uSunVis: { value: 1 }, uInside: { value: 1 }, uMirror: { value: null }, uPane: { value: new THREE.Vector4() } },
+      uEnv: { value: envCube }, uDirt: { value: dirt }, uSunDir: { value: sunDirection }, uSunVis: { value: 1 }, uInside: { value: 1 }, uMirror: { value: null }, uPane: { value: new THREE.Vector4() }, uInvRise: { value: 1/(NOSE.hi[1]-NOSE.lo[1]) } },
     vertexShader: `out vec3 vW; out vec3 vN; out vec2 vUv; out vec3 vL; out vec3 vEye; out vec3 vLocalNormal;
       void main(){
         vec4 w = modelMatrix*vec4(position,1.0);
@@ -308,7 +308,7 @@ function glassMaterial(envCube, dirt, sunDirection) {
       uniform sampler2D uCracks, uGround;
       uniform vec3 uMap;
       uniform float uDamage;
-      uniform samplerCube uEnv; uniform sampler2D uDirt; uniform vec3 uSunDir; uniform sampler2D uMirror; uniform vec4 uPane; uniform float uSunVis, uInside;
+      uniform samplerCube uEnv; uniform sampler2D uDirt; uniform vec3 uSunDir; uniform sampler2D uMirror; uniform vec4 uPane; uniform float uSunVis, uInside, uInvRise;
       void main(){
         vec3 V = normalize(cameraPosition - vW); vec3 N = normalize(vN); if (dot(N, V) < 0.0) N = -N;
         float ndv = max(dot(N, V), 0.0);
@@ -335,7 +335,7 @@ function glassMaterial(envCube, dirt, sunDirection) {
         // The forward pane has a dedicated perspective view. Other panes
         // see the opposite windows above the dark sill.
         float front = step(0.9999,abs(dot(localN,vec3(0.,-uPane.w,uPane.z))));
-        vec2 st = vec2(0.5-vL.x/uPane.x,(vL.y-uPane.y)/1.92);
+        vec2 st = vec2(0.5-vL.x/uPane.x,(vL.y-uPane.y)*uInvRise);
         float openView = smoothstep(-0.48,0.08,reflected.y+0.2*(vL.y-1.2));
         vec3 sideLight = mix(vec3(0.014,0.011,0.008),env,openView*0.75);
         // Stable projection in the aircraft frame avoids sliding dirt on turns.
@@ -411,7 +411,7 @@ export function buildAircraft(renderer, envCube, quality, sunDirection) {
     }),
     red: std(paintSet, { color: 0xa32418, rough: 0.8, metal: 0.2, uv: 0.4 }),
     brass: std(brushed, { color: 0xb08a44, rough: 0.6, metal: 1, uv: 0.2, env: 1 }),
-    atlas: new THREE.MeshStandardMaterial({ map: atlas.tex, emissiveMap: atlas.tex, emissive: 0xffe2b0, emissiveIntensity: 0.22, roughness: 0.6 }),
+    atlas: new THREE.MeshStandardMaterial({ map: atlas.tex, emissiveMap: atlas.tex, emissive: 0xffe2b0, emissiveIntensity: 0.32, roughness: 0.6 }),
     lampR: new THREE.MeshStandardMaterial({ color: 0x3a0906, emissive: new THREE.Color(1.0, 0.10, 0.04), emissiveIntensity: 2.6, roughness: 0.4 }),
     lampA: new THREE.MeshStandardMaterial({ color: 0x3a2206, emissive: new THREE.Color(1.0, 0.55, 0.12), emissiveIntensity: 2.2, roughness: 0.4 }),
     lampG: new THREE.MeshStandardMaterial({ color: 0x0a2a0c, emissive: new THREE.Color(0.44, 0.67, 0.34), emissiveIntensity: 0.93, roughness: 0.4 }),
@@ -434,7 +434,10 @@ export function buildAircraft(renderer, envCube, quality, sunDirection) {
   const glassPts = [];
   const pane = (pts, gasket = true) => {
     const uvs = pts.length === 4 ? [[0, 0], [1, 0], [1, 1], [0, 1]] : [[0, 0], [1, 0], [0.5, 1]];
-    glassPts.push({ pts, uvs });
+    // Side glazing spans several polygons without a seal at the joins.
+    // Dirt is projected in cabin space. UV edges only drive seals and cracks.
+    const side = pts.every(p => p.x * pts[0].x > 0);
+    glassPts.push({ pts, uvs: side && !gasket ? pts.map(() => [0.5, 0.5]) : uvs });
     // rubber gasket just inside the frame line
     if (!gasket) return;
     const cen = v3(0, 0, 0); pts.forEach((p) => cen.add(p)); cen.multiplyScalar(1 / pts.length);
@@ -1227,10 +1230,10 @@ export function buildAircraft(renderer, envCube, quality, sunDirection) {
     bounce.position.x = THREE.MathUtils.damp(bounce.position.x, 1.18*s.sunX+0.64*s.indirect.side, 5, dt);
     bounce.position.y = 0.59;
     bounce.position.z = -0.2;
-    bounce.intensity = 0.13 + daylight*(0.19+1.3*s.indirect.energy+(0.58+ground*0.7)*s.sun*s.cabinSun);
+    bounce.intensity = 0.18 + daylight*(0.35+1.3*s.indirect.energy+(0.58+ground*0.7)*s.sun*s.cabinSun);
     skyBounce.position.set(-0.62*bounce.position.x,2.12,-1.12);
-    skyBounce.intensity = 0.32+daylight*(0.82*s.indirect.sky+0.34*s.sun);
-    glow.intensity = 0.009+0.020*(1-s.sun);
+    skyBounce.intensity = 0.42+daylight*(1.04*s.indirect.sky+0.34*s.sun);
+    glow.intensity = 0.015+0.024*(1-s.sun);
   }
   function setInside(v) { glassMat.uniforms.uInside.value = v ? 1 : 0; }
   return { root, body, ready, update, reflectCabin, setInside, glassMat, mats, built, phaseRef: () => phase };
