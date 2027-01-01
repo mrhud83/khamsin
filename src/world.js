@@ -146,19 +146,19 @@ vec3 applyFog(vec3 col, vec3 wp){
   // Side-lit sheets of dust separate the terrace shoulders from the valley.
   float backlight = pow(mu, 5.0);
   dustLight += uSunColor * (0.027 + 0.062*backlight);
-  dust += veil * 0.52 + 0.085*uDust*smoothstep(240.0,1700.0,dist);
+  dust += veil * 0.38 + 0.085*uDust*smoothstep(240.0,1700.0,dist);
   float total = haze + dust;
   vec3 scatter = mix(airLight, dustLight, dust/max(total, 1e-4));
   float transmittance = exp(-total);
   vec3 hazed = col*transmittance + scatter*(1.0 - transmittance);
   #ifdef TERRACE_FOG
-  if (uDust > 0.0 && dist > 28.0 && mu > 0.70 && uSunDir.y > 0.0) {
-    float scatterAngle = smoothstep(0.70, 0.90, mu);
+  if (uDust > 0.0 && dist > 28.0 && uSunDir.y > 0.0) {
+    float scatterAngle = 0.67 + 0.56*smoothstep(0.36, 0.95, mu);
     vec2 bank = volume.gb*uDust*scatterAngle*smoothstep(28.0, 110.0, dist);
     float transmission = exp(-bank.x);
     // Sky-lit shadow bands stay cooler than the light piercing the terraces.
     vec3 unlitDust = dustLight*vec3(0.26,0.34,0.46);
-    vec3 sunlitDust = uSunColor*(0.085 + 0.20*pow(mu, 56.0));
+    vec3 sunlitDust = uSunColor*(0.134 + 0.18*pow(mu, 32.0));
     vec3 layered = mix(unlitDust, sunlitDust, bank.y / max(bank.x, 0.001));
     hazed = hazed*transmission + layered*(1.0 - transmission);
   }
@@ -205,12 +205,12 @@ float pcf(sampler2D sm, vec3 c, float res){
 }
 float citadelShadow(vec3 P, vec3 N){
   vec4 cn = uShNearM * vec4(P + N*0.22, 1.0);
-  vec4 cf = uShFarM * vec4(P + N*2.0, 1.0);
+  vec4 cf = uShFarM * vec4(P + N*2.45, 1.0);
   float sf = 1.0;
   if (cf.x > 0.002 && cf.x < 0.998 && cf.y > 0.002 && cf.y < 0.998 && cf.z < 1.0) sf = pcf(uShFar, vec3(cf.xy, cf.z - 0.0007), uShRes.x);
   vec2 e = min(cn.xy, 1.0 - cn.xy);
   float w = clamp(min(e.x, e.y)*14.0, 0.0, 1.0) * step(cn.z, 1.0) * step(0.0, cn.z);
-  if (w > 0.0) { float sn = pcf(uShNear, vec3(cn.xy, cn.z - 0.0005), uShRes.y); sf = mix(sf, sn, w); }
+  if (w > 0.0) { float sn = pcf(uShNear, vec3(cn.xy, cn.z - 0.00013), uShRes.y); sf = mix(sf, sn, w); }
   return sf;
 }
 float heightAO(vec3 P, vec3 N){
@@ -221,7 +221,7 @@ float heightAO(vec3 P, vec3 N){
   float up = N.y*N.y*step(0.0, N.y);
   float occ = 0.0, wsum = 0.0;
   for (int i = 0; i < 12; i++){
-    float a = float(i)*2.0944 + (i >= 4 ? 0.52 : 0.0) + (i >= 8 ? 0.26 : 0.0);
+    float a = float(i)*2.399963;
     float r = i < 4 ? 5.0 : (i < 8 ? 16.0 : 48.0);
     vec2 d = vec2(cos(a), sin(a));
     float w = mix(max(dot(d, nh), 0.0)*2.0, 1.0, up) + 0.001;
@@ -248,9 +248,10 @@ vec2 terraceDust(vec3 direction, float distanceToSurface) {
     if (above < -2.0 || above > 215.0) continue;
     vec2 wind = vec2(p.x + 0.31*p.z - uTime*13.0, p.z - 0.23*p.x + uTime*3.0);
     float sheet = vnoise(wind/vec2(225.0, 63.0) + vec2(p.y/130.0, p.y/170.0));
-    float belt = exp(-abs(above - (18.0 + sheet*27.0))/63.0);
+    float wisp = vnoise(wind/vec2(85.0,32.0) + vec2(above*0.011, uTime*0.04));
+    float belt = exp(-abs(above - (8.0 + sheet*34.0))/54.0);
     belt *= smoothstep(-2.0, 10.0, above) * (1.0 - smoothstep(130.0, 215.0, above));
-    float amount = enclosure * belt * smoothstep(0.30, 0.76, sheet) * stepSize * 0.00158;
+    float amount = enclosure * belt * smoothstep(0.17, 0.75, sheet*0.74+wisp*0.26) * stepSize * 0.0038;
     vec3 sc = (uShFarM * vec4(p, 1.0)).xyz;
     float sun = smoothstep(sc.z - 0.0019, sc.z + 0.0014, texture(uShFar, sc.xy).r);
     // Use the higher resolution atlas near the camera as well.
@@ -284,7 +285,7 @@ void main(){
   float wind = (windDust(cameraPosition+delta*0.21)
     +windDust(cameraPosition+delta*0.54)+windDust(cameraPosition+delta*0.86))/3.0;
   vec2 shafts = vec2(0.0);
-  if (dot(dir,uSunDir)>0.69 && uSunDir.y>0.0) shafts=terraceDust(dir,min(dist,2700.0));
+  if (uSunDir.y>0.0) shafts=terraceDust(dir,min(dist,2700.0));
   outColor=vec4(wind,shafts,1.0);
 }`;
 
@@ -408,7 +409,9 @@ void main(){
   if (distant>0.0) {
     float stone = smoothstep(0.04,0.42,slope+vRelief+smoothstep(90.0,370.0,vW.y));
     vec2 bed = vec2((vW.x-vW.z)*0.0017, vW.y*0.008+dot(vW.xz,vec2(0.001,-0.00068)));
-    bed += vec2(fold*0.72,fold*0.21);
+    float wash = vnoise(vW.xz/117.0 + vW.y/253.0);
+    bed += vec2(fold*0.72 + wash*0.21,fold*0.21 + wash*0.44);
+    bed.y *= 0.57;
     float mip = clamp(log2(max(1.0,dist/360.0)),2.5,7.5);
     float grain = textureLod(uRockC,bed,mip).g;
     vec3 rock = vec3(0.37,0.308,0.231)*(0.71+grain*0.66)*(1.12-0.34*relief.g);
@@ -418,9 +421,15 @@ void main(){
     // Resolve broken strata in silhouette shadows with a broad rock normal.
     vec2 facets = textureLod(uRockN,bed,mip).xy*2.0-1.0;
     vec3 along = normalize(vec3(Ng.z + 0.0001,0.0,-Ng.x));
-    vec3 face = normalize(Ng + (along*facets.x + cross(Ng,along)*facets.y)*rockFace*0.33);
+    vec3 face = normalize(Ng + (along*facets.x + cross(Ng,along)*facets.y)*rockFace*0.52);
     float facing = max(0.0,dot(face,uSunDir))*smoothstep(-0.16,0.15,dot(Ng,uSunDir));
-    vec3 direct = uSunColor*facing*mix(relief.r,1.0,vRelief)*cloudTransmission(vW);
+    // The DEM lighting texture only contains the original basin. The near
+    // massifs cast into the sun atlas alongside the temple.
+    float ridgeSun = relief.r;
+    if (vRelief > 0.0) ridgeSun = mix(relief.r,citadelShadow(vW,Ng),vRelief);
+    float ravine = smoothstep(0.0,0.52,-dot(Ng,uSunDir))*rockFace;
+    rock *= 1.0 - 0.27*ravine + 0.22*wash;
+    vec3 direct = uSunColor*facing*ridgeSun*cloudTransmission(vW);
     farColor = mix(sand,rock,stone)*ridgeTint*(direct+ambient(face,lm.g*(1.0-0.25*channel),vec3(0.67,0.525,0.34)));
     if(dist>=3000.0){ outColor=vec4(applyFog(farColor,vW),1.0); return; }
   }
@@ -620,8 +629,16 @@ void main(){
   float runoff = vnoise(vec2(u/9.0 + 0.33*wear, y/85.0));
   float sediment = vnoise(vec2(u/94.0, (y+0.052*u+5.0*wear)/19.0));
   float weathering = quarryStone*(1.0-isRoof);
+  // Broad calcium blooms and darker iron-rich beds weather together on
+  // each face. Use world metres for their scale on the sloping aprons.
+  vec2 quarry = surf + 13.0 * vec2(sediment,runoff) + vec2(0.31*y,0.09*u);
+  float crust = sampleSurface(uStoneC,quarry/76.0).g;
+  float mottling = vnoise(quarry/vec2(47.0,26.0))*0.62 + crust*0.38;
+  float lime = vnoise(quarry/15.0 + 3.2*crust);
+  float chalk = smoothstep(0.45,0.63,mottling*0.69+lime*0.31)*weathering;
+  float cutStone = (sediment-0.5)*0.39 + (crust-0.28)*0.41;
   float blockRelief = (-0.09*groove - 0.085*spall - 0.08*cavities)*fineStone
-    + 0.11*(skin-0.4) + weathering*(0.21*sediment + 0.14*runoff);
+    + 0.11*(skin-0.4) + weathering*(cutStone + 0.14*runoff);
   alb *= mix(vec3(1.0),mix(vec3(0.63,0.59,0.53),vec3(1.05,1.03,1.0),
     smoothstep(0.16,0.84,sediment*0.66+runoff*0.34)),weathering);
   vec3 shaped = stoneNormal(vW, Ng, blockRelief*quarryStone*jn);
@@ -632,6 +649,8 @@ void main(){
   float mineral = vnoise(vec2(u/21.0, y/14.0)) * 0.66 + m1*0.34;
   float patina = smoothstep(0.43, 0.68, mineral + (base2.r - 0.5)*0.19);
   alb = mix(alb, alb*0.42 + vec3(0.30, 0.285, 0.247), patina*(0.29 - isTown*0.23)*(1.0 - isFin*0.62));
+  alb = mix(alb,alb*0.44+vec3(0.407,0.386,0.337),chalk*0.94);
+  alb *= 1.0 - 0.21*weathering*(1.0-smoothstep(0.14,0.42,mottling));
   // grime: dark runs down the walls, heaviest where the sky is hidden
   float sn = sampleSurface(uConM, vec2(u/19.0, y/310.0 + rnd)).r;
   float sn2 = sampleSurface(uConM, vec2(u/3.7, y/120.0)).g;
@@ -694,9 +713,11 @@ void main(){
   float farGrille = smoothstep(0.52,2.6,pixelSpan);
   if(type>5.5 && type<6.5) alb += vec3(0.17,0.139,0.108)*farGrille;
   alb *= 1.0-0.30*isFin*farGrille;
-  if(dist<950.0 && isRoof>0.1) {
+  if(dist<1450.0) {
     float courtAO = heightAO(vW,Ng);
-    amb *= mix(1.0,0.50+0.50*courtAO,isRoof*(1.0-smoothstep(500.0,950.0,dist)));
+    float sheltered = (1.0-courtAO)*(1.0-smoothstep(800.0,1450.0,dist));
+    amb *= 1.0 - 0.73*sheltered;
+    alb *= 1.0 - 0.19*sheltered;
   }
   if (dist < 850.0 && abs(Ng.y) < 0.75 && uSunDir.y > 0.0) {
     vec2 foot = vW.xz + Ng.xz * 12.0;
@@ -720,7 +741,7 @@ void main(){
   vec3 eye = normalize(cameraPosition - vW);
   float sheen = pow(max(dot(normalize(uSunDir + eye), N), 0.0), 28.0)
     * wornEdge * sh * smoothstep(0.0, 0.17, dot(Ng,uSunDir)) * (1.0 - sandAmt*0.8);
-  vec3 col = alb * (uSunColor * ndl * sh + amb) + uSunColor * sheen * mix(0.14, 0.42, step(7.5,type));
+  vec3 col = alb * (uSunColor * ndl * sh + amb * mix(0.78,1.0,sh)) + uSunColor * sheen * mix(0.14, 0.42, step(7.5,type));
   // Diffuse skylight softens subpixel openings without filling the portal.
   float screen = max(isFin, step(5.5,type)*step(type,6.5));
   float aperture = smoothstep(65.0,100.0,abs(vW.x+90.0));
@@ -817,7 +838,7 @@ export async function buildWorld(renderer, quality, progress, initialSun = TIME_
   const rayMatrix = new THREE.Matrix4();
   const airScene = new THREE.Scene();
   const airQuad = new THREE.Mesh(new THREE.PlaneGeometry(2,2),new THREE.ShaderMaterial({
-    glslVersion:THREE.GLSL3, defines:{FOG_STEPS:quality.mobile?5:8},
+    glslVersion:THREE.GLSL3, defines:{FOG_STEPS:quality.mobile?6:10},
     uniforms:{...shared,uRayMatrix:{value:rayMatrix}},
     depthTest:false,depthWrite:false,
     vertexShader:'out vec2 vScreen; void main(){ vScreen=uv; gl_Position=vec4(position.xy,0.0,1.0); }',
