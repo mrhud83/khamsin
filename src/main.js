@@ -310,7 +310,7 @@ const tmpV = new THREE.Vector3(), tmpV2 = new THREE.Vector3(), tmpQ = new THREE.
 const selected=sorties.find(mission => mission.id === 'endless');
 let hintRemaining = 0;
 const lighting = ['dawn','noon','afternoon','rim','sunset'];
-let timeOfDay = lighting[Math.floor(Math.random() * lighting.length)];
+let timeOfDay = 'sunset';
 let refreshSky;
 function changeLight() {
   const alternatives = lighting.filter(name => name !== timeOfDay);

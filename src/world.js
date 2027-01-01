@@ -10,7 +10,8 @@ export const TIME_OF_DAY = {
   afternoon: { direction: [-0.71, 0.59, 0.38], color: [3.91, 3.14, 2.18], daylight: 0.45 },
   // Cross-light the south facade from the west, above the canyon rim.
   rim: { direction: [-0.83, 0.34, 0.44], color: [4.55, 3.30, 2.13], daylight: 0.19 },
-  sunset: { direction: [-0.94, 0.19, 0.31], color: [4.55, 2.64, 1.26], daylight: 0 },
+  // Fixed low sun over the east lip of the keep as seen from the spawn.
+  sunset: { direction: [-0.515, 0.115, -1], color: [5.05, 2.68, 1.03], daylight: 0 },
   dusk: { direction: [0.18, -0.043, -0.982], color: [0, 0, 0], daylight: -1 },
 };
 
@@ -95,7 +96,12 @@ uniform vec2 uAirPixel;
 vec3 airLayer(float layer, vec2 uv){
   vec2 size = vec2(textureSize(uAirAtlas,0))/vec2(4,2);
   vec2 cell = vec2(mod(layer,4.0),floor(layer*0.25));
-  return textureLod(uAirAtlas,(cell+clamp(uv,0.5/size,1.0-0.5/size))/vec2(4,2),0.0).rgb;
+  vec2 coord = (cell+clamp(uv,1.25/size,1.0-1.25/size))/vec2(4,2);
+  vec2 tap = 0.65/(size*vec2(4,2));
+  return 0.25*(textureLod(uAirAtlas,coord+tap,0.0).rgb
+    +textureLod(uAirAtlas,coord-tap,0.0).rgb
+    +textureLod(uAirAtlas,coord+vec2(tap.x,-tap.y),0.0).rgb
+    +textureLod(uAirAtlas,coord+vec2(-tap.x,tap.y),0.0).rgb);
 }
 vec3 airAt(float dist){
   float plane = clamp(sqrt(dist/64.0)-1.0,0.0,7.0);
@@ -147,6 +153,10 @@ vec3 applyFog(vec3 col, vec3 wp){
   float backlight = pow(mu, 5.0);
   dustLight += uSunColor * (0.027 + 0.062*backlight);
   dust += veil * 0.38 + 0.085*uDust*smoothstep(240.0,1700.0,dist);
+  // Let the illuminated banks carry the forward glow. Avoid adding
+  // the same warm veil to the stone in the shadow of the keep.
+  float lowSun = (1.0-smoothstep(0.13,0.21,uSunDir.y))*smoothstep(0.0,0.05,uSunDir.y);
+  dust *= 1.0-0.60*lowSun*backlight*(1.0-smoothstep(850.0,2100.0,dist));
   float total = haze + dust;
   vec3 scatter = mix(airLight, dustLight, dust/max(total, 1e-4));
   float transmittance = exp(-total);
@@ -158,7 +168,9 @@ vec3 applyFog(vec3 col, vec3 wp){
     float transmission = exp(-bank.x);
     // Sky-lit shadow bands stay cooler than the light piercing the terraces.
     vec3 unlitDust = dustLight*vec3(0.26,0.34,0.46);
-    vec3 sunlitDust = uSunColor*(0.134 + 0.18*pow(mu, 32.0));
+    vec3 sunlitDust = uSunColor*(0.134 + 0.18*pow(mu, 32.0)
+        + lowSun*(0.15*pow(mu,10.0)+0.39*pow(mu,75.0)));
+    unlitDust *= 1.0 - 0.51*lowSun;
     vec3 layered = mix(unlitDust, sunlitDust, bank.y / max(bank.x, 0.001));
     hazed = hazed*transmission + layered*(1.0 - transmission);
   }
@@ -239,8 +251,10 @@ const TERRACE_FOG = /* glsl */`
 vec2 terraceDust(vec3 direction, float distanceToSurface) {
   vec2 density = vec2(0.0);
   float stepSize = distanceToSurface / float(FOG_STEPS);
+  // Coherent sampling offsets follow the wind field across the terraces.
+  float phase = 0.48 + 0.34*(vnoise(direction.xz*18.0+direction.yy*13.0)-0.5);
   for (int i = 0; i < FOG_STEPS; i++) {
-    vec3 p = cameraPosition + direction*(float(i) + 0.5)*stepSize;
+    vec3 p = cameraPosition + direction*(float(i) + phase)*stepSize;
     float enclosure = 1.0 - smoothstep(840.0, 1630.0, length((p.xz + vec2(0.0, 75.0))*vec2(1.0, 0.89)));
     if (enclosure <= 0.0) continue;
     float surface = hmAt(p.xz);
@@ -743,6 +757,20 @@ void main(){
   float skyFacing = max(0.05, dot(N, skyDirection));
   amb *= (0.46 + skyFacing*0.66)*brokenShade;
   amb += vec3(0.067, 0.051, 0.037)*open*(0.33 + 0.67*skyFacing)*(1.0 - abs(uDaylight)*0.68);
+  // Warm light reflected off the basin strikes the exposed, shaded
+  // limestone planes. Preserve occlusion in the joints and deep slots.
+  float sunsetFill = (1.0-smoothstep(0.13,0.21,uSunDir.y))*smoothstep(0.0,0.05,uSunDir.y);
+  vec3 bounceDir = normalize(vec3(0.93,0.33,0.37));
+  float rake = max(0.0,dot(N,bounceDir));
+  if (sunsetFill > 0.0) {
+    vec2 source = normalize(bounceDir.xz);
+    float lip = hmAt(vW.xz + source*9.0) - y;
+    float shoulder = hmAt(vW.xz + source*37.0) - y;
+    float access = smoothstep(-3.0,4.0,3.0-lip)*smoothstep(-10.0,10.0,12.0-shoulder);
+    float relief = mix(0.16,1.0,access)*mix(0.52,1.0,recess);
+    amb += sunsetFill*vec3(1.48,1.12,0.72)*(0.13+1.06*rake)
+      *relief*brokenShade*(1.0-0.56*isFin)*(1.0-0.46*isRoof);
+  }
   float wornEdge = smoothstep(0.48, 0.80, base2.r)*0.10 + 0.05;
   vec3 eye = normalize(cameraPosition - vW);
   float sheen = pow(max(dot(normalize(uSunDir + eye), N), 0.0), 28.0)
@@ -775,11 +803,12 @@ void main(){
     // sun disc with limb darkening
     float ang = acos(clamp(dot(d, uSunDir), -1.0, 1.0));
     float solarTransmission = cloudTransmission(cameraPosition);
-    float disc = (1.0-smoothstep(0.0054,0.0082,ang))*solarTransmission;
+    float apparent = ang*mix(0.68,1.0,smoothstep(0.10,0.21,uSunDir.y));
+    float disc = (1.0-smoothstep(0.0054,0.0082,apparent))*solarTransmission;
     // Forward scattering in dusty air still lights the sky just off camera.
     float aureole = 0.19*exp(-ang*9.0)+0.036*exp(-ang*3.4);
     c += uSunColor*vec3(1.0,0.79,0.52)*aureole*solarTransmission*smoothstep(0.0,0.06,d.y);
-    c += uDisc * uSunColor * 60.0 * disc * (0.6 + 0.4*sqrt(max(1.0 - ang*ang/0.000156, 0.0)));
+    c += uDisc * uSunColor * 60.0 * disc * (0.6 + 0.4*sqrt(max(1.0 - apparent*apparent/0.000156, 0.0)));
   }
   float wall = airborneSand(d,4500.0)*(1.0-smoothstep(0.015,0.55,d.y));
   c = mix(c, fogColor(d)*vec3(1.28,1.06,0.87), 1.0-exp(-wall));
@@ -848,7 +877,7 @@ export async function buildWorld(renderer, quality, progress, initialSun = TIME_
   const rayMatrix = new THREE.Matrix4();
   const airScene = new THREE.Scene();
   const airQuad = new THREE.Mesh(new THREE.PlaneGeometry(2,2),new THREE.ShaderMaterial({
-    glslVersion:THREE.GLSL3, defines:{FOG_STEPS:quality.mobile?6:10},
+    glslVersion:THREE.GLSL3, defines:{FOG_STEPS:quality.mobile?8:10},
     uniforms:{...shared,uRayMatrix:{value:rayMatrix}},
     depthTest:false,depthWrite:false,
     vertexShader:'out vec2 vScreen; void main(){ vScreen=uv; gl_Position=vec4(position.xy,0.0,1.0); }',
@@ -997,7 +1026,9 @@ export async function buildWorld(renderer, quality, progress, initialSun = TIME_
     for (let i = 0; i < 26; i++) {
       const x = p.x + sunDirection.x * t, z = p.z + sunDirection.z * t, y = p.y + sunDirection.y * t;
       const h = groundHeight(x, z);
-      const pen = (y - h) / (t * 0.05);
+      // At sunset the roof should eclipse the solar disc over its apparent
+      // radius, instead of fading the source a full terrace too soon.
+      const pen = (y - h) / (t * (sunDirection.y < 0.13 ? 0.012 : 0.05));
       if (pen < s) s = pen;
       if (s <= 0) return 0;
       t *= 1.24; if (y > 1700) break;
