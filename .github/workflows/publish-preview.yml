@@ -32,7 +32,7 @@ jobs:
       - name: Build dedicated fighter entry alongside the simulator
         uses: actions/checkout@v4
         with:
-          ref: 9b82ff48ef43e9d1557c5088487c6da896f77bb0
+          ref: 5a7ce758cb15aa295b2a54738279ccca7cec7b5a
           path: fighter-source
           persist-credentials: false
       - name: Assemble both entries with shared terrain and textures
