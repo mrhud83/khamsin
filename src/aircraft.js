@@ -354,7 +354,7 @@ function glassMaterial(envCube, dirt, sunDirection) {
         float border = mix(0.78,smoothstep(0.22,0.56,wipe),front);
         float film = (0.14*d1.r+0.12*d2.r)*(0.52+border)+0.48*seal;
         float scratches = (d2.g*0.55 + d1.g*0.35);
-        float speck = smoothstep(0.025,0.34,d1.b+0.28*d2.b)*0.095;
+        float speck = smoothstep(0.065,0.41,d1.b+0.38*d2.b)*0.053;
         float toSun = clamp(dot(-V, uSunDir), 0.0,1.0);
         float graze = 1.0-abs(dot(N,uSunDir));
         float rake = uSunVis*(0.24+0.76*graze)*(0.45+0.55*border);
@@ -382,7 +382,7 @@ function glassMaterial(envCube, dirt, sunDirection) {
         vec3 col = mix(env,inside,uInside)*reflective*vec3(0.94,0.985,1.0);
         col += dustCol*scatter + vec3(0.012,0.034,0.028)*rim;
         col += vec3(1.0,0.91,0.77)*scratches*(0.025+glare*0.36+f*0.19);
-        col += solar*(streak*0.12+speck*1.9)*(rake+0.95*pow(toSun,5.0)+glint*glint*0.47);
+        col += solar*(streak*0.12+speck*1.42)*(rake+0.95*pow(toSun,5.0)+glint*glint*0.47);
         col += solar*film*(0.14*pow(toSun,3.0)+0.18*glint*glint);
         float a = clamp((1.0-uInside)*0.30+mix(f,reflective,0.52)+0.025*path+film*0.14+rim*0.23+speck*0.24,0.0,0.97);
         vec2 breaks = texture(uCracks,vUv).rg;
@@ -459,7 +459,7 @@ export function buildAircraft(renderer, envCube, quality, sunDirection) {
     // Side glazing spans several polygons without a seal at the joins.
     // Dirt is projected in cabin space. UV edges only drive seals and cracks.
     const side = pts.every(p => p.x * pts[0].x > 0);
-    glassPts.push({ pts, smoothSide: side && !gasket && pts.every(p => p.y > 0.5), uvs: side && !gasket ? pts.map(() => [0.5, 0.5]) : uvs });
+    glassPts.push({ pts, smoothSide: side && !gasket, uvs: side && !gasket ? pts.map(() => [0.5, 0.5]) : uvs });
     // rubber gasket just inside the frame line
     if (!gasket) return;
     const cen = v3(0, 0, 0); pts.forEach((p) => cen.add(p)); cen.multiplyScalar(1 / pts.length);
@@ -1123,8 +1123,8 @@ export function buildAircraft(renderer, envCube, quality, sunDirection) {
   // glass panes as one mesh
   {
     const Pp = [], Nn = [], Uu = [];
-    // Blend the upper side glazing across the unframed bends. Join only
-    // coincident points above the sill, preserving the flat windshield.
+    // Blend the side glazing across the unframed bends. Join only
+    // coincident points between the frame rails, preserving the flat windshield.
     const normals = new Map();
     const key = p => p.toArray().join(',');
     for (const { pts, smoothSide } of glassPts) {
