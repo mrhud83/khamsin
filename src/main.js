@@ -562,13 +562,25 @@ function render(dt) {
   combat.grit = air.grit;
   const sv = world.sunAt(flight.pos)*air.light; sunVis += (sv - sunVis) * Math.min(1, dt * 6);
   sunLight.intensity = 2.7 * Math.PI * sunVis;
-  sunLight.target.position.copy(flight.pos); sunLight.position.copy(flight.pos).addScaledVector(world.sunDirection, 30); sunLight.target.updateMatrixWorld();
+  const inside = view === 'cockpit';
+  const shadow = sunLight.shadow, sc = shadow.camera;
+  const radius = inside ? 3.15 : 15;
+  if (sc.right !== radius) {
+    sc.right = sc.top = radius;
+    sc.left = sc.bottom = -radius;
+    sc.updateProjectionMatrix();
+  }
+  shadow.bias = inside ? -0.000055 : -0.0006;
+  shadow.normalBias = inside ? 0.003 : 0.019;
+  sunLight.target.position.set(0,0,inside ? -4.15 : 0).applyQuaternion(flight.quat).add(flight.pos);
+  sunLight.position.copy(sunLight.target.position).addScaledVector(world.sunDirection, 30);
+  sunLight.target.updateMatrixWorld();
   // sun through the canopy onto the cabin floor: strongest when the sun is high in the pilot's sky
   tmpV.copy(world.sunDirection).applyQuaternion(tmpQ.copy(flight.quat).invert()); cabinSun = Math.max(0.25, tmpV.y + 0.4);
   Object.assign(state, { speed: flight.speed, alt: flight.pos.y, agl: flight.agl, vs: flight.vs, beat: flight.beat, power: flight.power, pitch: flight.pitch, roll: flight.roll, heading: flight.heading, headingDeg: -flight.heading * 180 / Math.PI, x: flight.pos.x, z: flight.pos.z, sweep: flight.sweep, brake: flight.brake, fwd: Math.min(1, flight.fwdSpeed / 60), inPitch: inp.pitch, inRoll: inp.roll, inYaw: inp.yaw, inLift: inp.lift, sun: sunVis, cabinSun, sunX: tmpV.x, indirect: world.cabinLight(flight.pos,flight.heading,air.light,dt), grit: air.grit, damage: 1-combat.health/100, raiders: combat.raiders.list, terrainAlert: flight.terrainAlert, charge: flight.charge, surge: flight.surge, daylight: world.shared.uDaylight.value, assist: flight.assist, crashed: flight.crashed });
   craft.update(dt, state);
   craft.setInside(view === 'cockpit');
-  acScene.environmentIntensity = view === 'cockpit' ? 0.69 : 0.87;
+  acScene.environmentIntensity = inside ? 0.34 + state.indirect.sky*0.15 : 0.87;
   sound.update(state, view === 'cockpit');
   // Keep the detailed shadow map on the approach, then tighten focus at low level.
   tmpV.set(0, 0, -1).applyQuaternion(camW.quaternion);
@@ -599,7 +611,11 @@ function render(dt) {
     renderer.render(combat.fx.scene, camW);
     if (temporal) post.endExterior(camW);
     renderer.clearDepth();
+    // Reuse the aircraft shadow pass generated for the reflection.
+    craft.reflectCabin(acScene, camC);
+    shadow.autoUpdate = false;
     renderer.render(acScene, camC);
+    shadow.autoUpdate = true;
   }
   else { renderer.render(acScene, camC); renderer.render(combat.fx.scene, camW); }
   post.render();
