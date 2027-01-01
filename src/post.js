@@ -98,11 +98,15 @@ export class Post {
         vec2 ringUv = core - opticalAxis*0.39;
         float ringRadius = (length(ringUv) - 0.073)*82.0;
         float ring = exp(-ringRadius*ringRadius);
-        // A short horizontal streak fades with the actual occluded solar source.
-        float streak = exp(-abs(sd.y)*280.0 - abs(sd.x)*8.5);
-        col += vec3(0.18,0.103,0.044)*flare*streak;
-        col += vec3(1.0, 0.81, 0.57) * flare * (0.075/(1.0 + 100.0*dot(sd, sd)));
-        col += vec3(1.0, 0.74, 0.48) * flare * (0.037*orb + 0.017*ring);
+        // Warm lens scatter and a narrow anamorphic glint. The bloom
+        // sample at the sun gates both when a strut crosses the disc.
+        float d2 = dot(sd,sd);
+        float streak = exp(-abs(sd.y)*315.0 - abs(sd.x)*6.4);
+        float veil = exp(-abs(sd.y)*75.0 - abs(sd.x)*10.0);
+        float aureole = 0.36/(1.0+245.0*d2)+0.055*exp(-32.0*d2);
+        col += flare * (vec3(0.82,0.48,0.20)*streak+vec3(0.21,0.105,0.038)*veil);
+        col += vec3(1.0,0.60,0.265)*flare*aureole;
+        col += vec3(1.0,0.72,0.40)*flare*(0.055*orb+0.019*ring);
         col *= exposure;
         col *= 1.0 - 0.24*smoothstep(0.12, 0.85, r2*2.0);
         // Compress highlights together to preserve gold in the sky and bright stone.
