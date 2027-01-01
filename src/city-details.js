@@ -134,6 +134,37 @@ export function buildCityDetails() {
   block(0,101,311,108,4.3,75,0,0.24);
   block(0,104,309,102,1.8,70,8);
 
+  // Recessed air galleries cut into the sloping wings. A dark rear plane
+  // sits behind projecting stone ribs, interrupted by solid structural bays.
+  function gallery(x, y, z, height, setback, width, slots) {
+    function slab(dx, start, end, span, depth, projection, material=0) {
+      const shape = new THREE.BoxGeometry(span,end-start,depth);
+      const p = shape.attributes.position;
+      for(let i=0;i<p.count;i++) {
+        const rise = p.getY(i) + (start+end)/2;
+        p.setZ(i,p.getZ(i)-setback*rise/height+projection-depth/2);
+      }
+      add(shape,x+dx,y+(start+end)/2,z,material);
+    }
+    slab(0,0,height,width,28,0);
+    slab(0,4,height-6,width-7,2,0.75,6);
+    const pitch = (width-10)/slots;
+    for(let i=0;i<=slots;i++) {
+      const dx = (i-slots/2)*pitch;
+      slab(dx,3,height-5,pitch*0.68,11,9,2);
+    }
+    slab(0,0,5,width,17,10);
+    slab(0,height-6,height,width,19,11);
+    for(const s of [-1,1]) slab(s*(width/2-2.8),1,height-1,5.6,17,10);
+    block(x,y+1+height,z-setback-13,width+2,3,50,0,0.55);
+  }
+  for (const side of [-1,1]) {
+    gallery(side*210,62,352,66.5,45,144,13);
+    gallery(side*424,32,369,96.5,62,161,16);
+    gallery(-50+side*317,129,204,72,52,146,13);
+    gallery(-53+side*465,129,195,54,42,121,11);
+  }
+
   // Paired sandstone aprons flank the portal. Each bed tapers and leans
   // back towards the keep. Recessed backing catches shadows in the gaps.
   function apron(side, bottom, top, inner, outer, depth, offset) {
@@ -165,7 +196,8 @@ export function buildCityDetails() {
     // Leave the slot beneath the cap open to throw a deep horizontal shadow.
     apron(side,[193,147],[196,145],57,207,13,5);
     apron(side,[198,144],[200,143],57,207,10,3);
-    apron(side,[335,-18],[343,-29],54,209,22,10);
+    apron(side,[335,-18],[343,-29],54,209,27,15);
+    apron(side,[327,-8],[332,-14],55,207,14,-1);
     block(-90+side*106,348,-52,136,6,55,0,0.9);
     block(-90+side*106,352,-54,129,2.4,48,0,0.4);
     // Stepped flank buttresses break the continuous bands of openings.

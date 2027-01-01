@@ -508,7 +508,7 @@ function placeCameras(dt) {
     const ph = craft.phaseRef(), vib = 0.0012 * (0.3 + flight.power) * Math.min(1, flight.beat / 4);
     tmpV2.copy(EYE_LOCAL).add(headOff); tmpV2.y += Math.sin(ph) * vib + Math.sin(ph * 2.0 + 1.0) * vib * 0.5; tmpV2.x += Math.sin(ph * 0.5 + 2.0) * vib * 0.4;
     // lean into the look direction a little, like a pilot peering round a frame
-    tmpV2.x += -Math.sin(look.yaw) * 0.115; tmpV2.z += (1 - Math.cos(look.yaw)) * 0.05;
+    tmpV2.x += -Math.sin(look.yaw) * 0.115 - 0.054*Math.sin(flight.roll); tmpV2.z += (1 - Math.cos(look.yaw)) * 0.05;
     camC.position.copy(tmpV2).applyMatrix4(craft.root.matrixWorld);
     // Narrow displays see more of the overhead canopy. Re-aim that wider vertical
     // field over the nose while retaining the pilot's look and the aircraft's attitude.
