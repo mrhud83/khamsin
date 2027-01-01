@@ -409,7 +409,9 @@ void main(){
   if (distant>0.0) {
     float stone = smoothstep(0.04,0.42,slope+vRelief+smoothstep(90.0,370.0,vW.y));
     vec2 bed = vec2((vW.x-vW.z)*0.0017, vW.y*0.008+dot(vW.xz,vec2(0.001,-0.00068)));
-    bed += vec2(fold*0.72,fold*0.21);
+    float wash = vnoise(vW.xz/117.0 + vW.y/253.0);
+    bed += vec2(fold*0.72 + wash*0.21,fold*0.21 + wash*0.44);
+    bed.y *= 0.57;
     float mip = clamp(log2(max(1.0,dist/360.0)),2.5,7.5);
     float grain = textureLod(uRockC,bed,mip).g;
     vec3 rock = vec3(0.37,0.308,0.231)*(0.71+grain*0.66)*(1.12-0.34*relief.g);
@@ -419,14 +421,14 @@ void main(){
     // Resolve broken strata in silhouette shadows with a broad rock normal.
     vec2 facets = textureLod(uRockN,bed,mip).xy*2.0-1.0;
     vec3 along = normalize(vec3(Ng.z + 0.0001,0.0,-Ng.x));
-    vec3 face = normalize(Ng + (along*facets.x + cross(Ng,along)*facets.y)*rockFace*0.33);
+    vec3 face = normalize(Ng + (along*facets.x + cross(Ng,along)*facets.y)*rockFace*0.52);
     float facing = max(0.0,dot(face,uSunDir))*smoothstep(-0.16,0.15,dot(Ng,uSunDir));
     // The DEM lighting texture only contains the original basin. The near
     // massifs cast into the sun atlas alongside the temple.
     float ridgeSun = relief.r;
     if (vRelief > 0.0) ridgeSun = mix(relief.r,citadelShadow(vW,Ng),vRelief);
     float ravine = smoothstep(0.0,0.52,-dot(Ng,uSunDir))*rockFace;
-    rock *= 1.0 - 0.23*ravine;
+    rock *= 1.0 - 0.27*ravine + 0.22*wash;
     vec3 direct = uSunColor*facing*ridgeSun*cloudTransmission(vW);
     farColor = mix(sand,rock,stone)*ridgeTint*(direct+ambient(face,lm.g*(1.0-0.25*channel),vec3(0.67,0.525,0.34)));
     if(dist>=3000.0){ outColor=vec4(applyFog(farColor,vW),1.0); return; }
@@ -632,7 +634,8 @@ void main(){
   vec2 quarry = surf + 13.0 * vec2(sediment,runoff) + vec2(0.31*y,0.09*u);
   float crust = sampleSurface(uStoneC,quarry/76.0).g;
   float mottling = vnoise(quarry/vec2(47.0,26.0))*0.62 + crust*0.38;
-  float chalk = smoothstep(0.44,0.68,mottling)*weathering;
+  float lime = vnoise(quarry/15.0 + 3.2*crust);
+  float chalk = smoothstep(0.45,0.63,mottling*0.69+lime*0.31)*weathering;
   float cutStone = (sediment-0.5)*0.39 + (crust-0.28)*0.41;
   float blockRelief = (-0.09*groove - 0.085*spall - 0.08*cavities)*fineStone
     + 0.11*(skin-0.4) + weathering*(cutStone + 0.14*runoff);
@@ -646,7 +649,7 @@ void main(){
   float mineral = vnoise(vec2(u/21.0, y/14.0)) * 0.66 + m1*0.34;
   float patina = smoothstep(0.43, 0.68, mineral + (base2.r - 0.5)*0.19);
   alb = mix(alb, alb*0.42 + vec3(0.30, 0.285, 0.247), patina*(0.29 - isTown*0.23)*(1.0 - isFin*0.62));
-  alb = mix(alb,alb*0.56+vec3(0.289,0.264,0.211),chalk*0.83);
+  alb = mix(alb,alb*0.44+vec3(0.407,0.386,0.337),chalk*0.94);
   alb *= 1.0 - 0.21*weathering*(1.0-smoothstep(0.14,0.42,mottling));
   // grime: dark runs down the walls, heaviest where the sky is hidden
   float sn = sampleSurface(uConM, vec2(u/19.0, y/310.0 + rnd)).r;
