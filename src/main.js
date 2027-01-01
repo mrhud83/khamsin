@@ -14,8 +14,8 @@ const $ = (id) => document.getElementById(id);
 const canvas = $('c');
 const coarse = matchMedia('(pointer: coarse)').matches;
 const quality = coarse
-  ? { mobile:true, aniso: 2, terrainN: 320, shadowRes: 1536, nearShadowHalf: 220, msaa: 2, wingGhosts: 2, acShadow: 1024 }
-  : { mobile:false, aniso: 4, terrainN: 544, shadowRes: 2560, nearShadowHalf: 260, msaa: 4, wingGhosts: 2, acShadow: 1536 };
+  ? { mobile:true, aniso: 2, terrainN: 320, shadowRes: 1536, nearShadowHalf: 410, msaa: 2, wingGhosts: 2, acShadow: 1024 }
+  : { mobile:false, aniso: 4, terrainN: 544, shadowRes: 2560, nearShadowHalf: 455, msaa: 4, wingGhosts: 2, acShadow: 1536 };
 const debug = location.hash === '#debug';
 
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
@@ -570,8 +570,11 @@ function render(dt) {
   craft.setInside(view === 'cockpit');
   acScene.environmentIntensity = view === 'cockpit' ? 0.69 : 0.87;
   sound.update(state, view === 'cockpit');
-  // focus of the near shadow map: ahead of the camera, on the ground
-  tmpV.set(0, 0, -1).applyQuaternion(camW.quaternion); tmpV2.copy(camW.position).addScaledVector(tmpV, 150); tmpV2.y = Math.min(tmpV2.y, 220);
+  // Keep the detailed shadow map on the approach, then tighten focus at low level.
+  tmpV.set(0, 0, -1).applyQuaternion(camW.quaternion);
+  const ahead = THREE.MathUtils.clamp(flight.agl*1.62, 160, 560);
+  tmpV2.copy(camW.position).addScaledVector(tmpV, ahead);
+  tmpV2.y = Math.min(tmpV2.y, 285);
   world.updateNearShadow(tmpV2);
   world.shared.uCraftP.value.copy(flight.pos); world.shared.uCraftF.value.set(0, 0, -1).applyQuaternion(flight.quat);
 

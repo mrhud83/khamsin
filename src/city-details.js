@@ -161,6 +161,11 @@ export function buildCityDetails() {
       apron(side,[base[0]+0.8,base[1]-0.8],[cap[0]-0.8,cap[1]+0.8],55,207,12,inset);
       apron(side,base,cap,213,228,29,5);
     }
+    // A pair of stepped drip edges interrupts the long plane of the apron.
+    // Leave the slot beneath the cap open to throw a deep horizontal shadow.
+    apron(side,[193,147],[196,145],57,207,13,5);
+    apron(side,[198,144],[200,143],57,207,10,3);
+    apron(side,[335,-18],[343,-29],54,209,22,10);
     block(-90+side*106,348,-52,136,6,55,0,0.9);
     block(-90+side*106,352,-54,129,2.4,48,0,0.4);
     // Stepped flank buttresses break the continuous bands of openings.
@@ -193,6 +198,13 @@ export function buildCityDetails() {
     // Extend the upper shield to the coping with a deep central cleft.
     apron(side,[353,-35],[424,-111],49,221,68,0);
     block(-95+side*91,427,-114,123,7,44,0,0.8);
+    // Offset shoulders shelter the side stairs from the prevailing wind.
+    const flank = -79 + side*241;
+    block(flank,339,-159,87,5,229,0,0.7);
+    block(flank-side*37,345,-168,10,9,198,0,0.55);
+    for (const [along,span] of [[-234,55],[-157,77],[-92,42]]) {
+      block(flank+side*38,344,along,8,7,span,0,0.48);
+    }
     bastion(-79+side*241,-163,258,329,138,317,22);
     bastion(-56+side*364,-122,173,247,147,394,25);
     bastion(-40+side*498,-85,111,182,135,480,20);

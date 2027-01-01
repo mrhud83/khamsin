@@ -130,7 +130,16 @@ export async function loadTerrain(sunDir) {
     const edge = h-0.25*(interpolate(dem,D,px+91,pz)+interpolate(dem,D,px-91,pz)
       +interpolate(dem,D,px,pz+91)+interpolate(dem,D,px,pz-91));
     const lift = Math.max(0,h-(west ? 956 : 1010)+Math.min(26,Math.max(-26,edge*0.44)));
-    return lift*fade*(west ? 1.08 : 1.21);
+    // Preserve the surveyed drainage while breaking the smooth DEM shoulders
+    // with a second, finer sample of the same weathered rock.
+    const toe = THREE.MathUtils.smoothstep(lift, 18, 145);
+    const detailX = px*2.31 + 1220, detailZ = pz*2.31 - 370;
+    const fine = interpolate(dem,D,detailX,detailZ);
+    const broad = (interpolate(dem,D,detailX+65,detailZ) + interpolate(dem,D,detailX-65,detailZ)
+      + interpolate(dem,D,detailX,detailZ+65) + interpolate(dem,D,detailX,detailZ-65))*0.25;
+    const rib = THREE.MathUtils.clamp(fine-broad,-48,42);
+    const massif = lift*(west ? 2.17 : 1.72) + toe*(rib*1.19 + 65);
+    return fade*massif;
   }
   const height = (x,z) => {
     const h = baseHeight(x,z)+rockRelief(x,z), mass = ridge(x,z);
@@ -201,7 +210,7 @@ export async function loadTerrain(sunDir) {
     const north = {left:axis.findIndex(x=>x>=-3310)-1,right:axis.findIndex(x=>x>=3650),
       near:axis.findIndex(z=>z>=-3930)-1,far:axis.findIndex(z=>z>=-1240)};
     const patch = detail(south);
-    step = n>=500 ? 15 : 25;
+    step = n>=500 ? 12 : 18;
     const ridgeMesh = detail(north);
     return { basin:mesh(axis,axis,baseHeight,[south,north]),patch,ridgeMesh };
   }
