@@ -310,11 +310,11 @@ const tmpV = new THREE.Vector3(), tmpV2 = new THREE.Vector3(), tmpQ = new THREE.
 const selected=sorties.find(mission => mission.id === 'endless');
 let hintRemaining = 0;
 const lighting = ['dawn','noon','afternoon','rim','sunset'];
-let timeOfDay = 'rim';
+let timeOfDay = 'sunset';
 let refreshSky;
 function changeLight() {
   const alternatives = lighting.filter(name => name !== timeOfDay);
-  timeOfDay = timeOfDay === 'rim' ? 'dawn' : 'sunset';
+  timeOfDay = alternatives[Math.floor(Math.random() * alternatives.length)];
   world.setTimeOfDay(TIME_OF_DAY[timeOfDay]);
   sunLight.color.fromArray(TIME_OF_DAY[timeOfDay].color).multiplyScalar(1 / 2.7);
   combat.fx.clearSunCache();

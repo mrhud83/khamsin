@@ -119,7 +119,7 @@ export async function loadTerrain(sunDir) {
   function ridge(x,z) {
     if (z > -1240 || z < -3930 || x < -3310 || x > 3650) return 0;
     const west = x < 0;
-    const u = (x - (west ? -1960 : 2180))/(west ? 1350 : 1470);
+    const u = (x - (west ? -2350 : 2180))/(west ? 960 : 1470);
     const v = (z - (west ? -2700 : -2380))/(west ? 1230 : 1140);
     if (Math.abs(u)>=1 || Math.abs(v)>=1) return 0;
     const i = (west ? 549 : 313) + (west ? 43*u+9*v+6 : -68*u+9*v);

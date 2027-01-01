@@ -37,7 +37,8 @@ jobs:
             for (const name of ['pilot','side','bank','glint','third']) {
               await page.evaluate(name => {
                 if (name==='third') {__combat.flight.crash(); __step(1);}
-                __shot({view:'cockpit',frames:1,...(name==='side'?{pos:[275,388,435],yaw:0.596,lookYaw:0.72,lookPitch:0.36}:name==='bank'?{pos:[275,388,435],yaw:1.22,roll:0.42}:name==='glint'?{pos:[275,460,435],yaw:1.85,roll:0.28,pitch:0.10}:{})});
+                const travel = {pilot:0,side:165,bank:320,glint:475,third:0}[name];
+                __shot({view:'cockpit',frames:1,...(travel?{pos:[435-Math.sin(.596)*travel,390,685-Math.cos(.596)*travel],yaw:.596}:{})});
               },name);
               await page.screenshot({path:name+'.jpg',quality:94});
             }
