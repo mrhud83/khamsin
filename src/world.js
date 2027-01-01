@@ -774,7 +774,11 @@ void main(){
     c = mix(c, vec3(0.32, 0.293, 0.243)*(0.9 + 1.6*pow(mu, 18.0)), cl*(1.0 + min(uDaylight, 0.0)*0.85));
     // sun disc with limb darkening
     float ang = acos(clamp(dot(d, uSunDir), -1.0, 1.0));
-    float disc = (1.0-smoothstep(0.0042,0.0062,ang))*cloudTransmission(cameraPosition);
+    float solarTransmission = cloudTransmission(cameraPosition);
+    float disc = (1.0-smoothstep(0.0054,0.0082,ang))*solarTransmission;
+    // Forward scattering in dusty air still lights the sky just off camera.
+    float aureole = 0.19*exp(-ang*9.0)+0.036*exp(-ang*3.4);
+    c += uSunColor*vec3(1.0,0.79,0.52)*aureole*solarTransmission*smoothstep(0.0,0.06,d.y);
     c += uDisc * uSunColor * 60.0 * disc * (0.6 + 0.4*sqrt(max(1.0 - ang*ang/0.000156, 0.0)));
   }
   float wall = airborneSand(d,4500.0)*(1.0-smoothstep(0.015,0.55,d.y));

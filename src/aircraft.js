@@ -295,15 +295,15 @@ function glassMaterial(envCube, dirt, sunDirection) {
     uniforms: { uCracks: { value: fractureMask() }, uDamage: { value: 0 },
       uGround: { value: null }, uMap: { value: new THREE.Vector3() },
       uEnv: { value: envCube }, uDirt: { value: dirt }, uSunDir: { value: sunDirection }, uSunVis: { value: 1 }, uInside: { value: 1 }, uMirror: { value: null }, uPane: { value: new THREE.Vector4() }, uInvRise: { value: 1/(NOSE.hi[1]-NOSE.lo[1]) } },
-    vertexShader: `out vec3 vW; out vec3 vN; out vec2 vUv; out vec3 vL; out vec3 vEye; out vec3 vLocalNormal;
+    vertexShader: `in float paneKind; flat out float kind; out vec3 vW; out vec3 vN; out vec2 vUv; out vec3 vL; out vec3 vEye; out vec3 vLocalNormal;
       void main(){
         vec4 w = modelMatrix*vec4(position,1.0);
-        vW = w.xyz; vL = position; vLocalNormal = normal;
+        kind = paneKind; vW = w.xyz; vL = position; vLocalNormal = normal;
         vN = normalize(mat3(modelMatrix)*normal);
         vEye = transpose(mat3(modelMatrix))*(cameraPosition - modelMatrix[3].xyz);
         vUv = uv; gl_Position = projectionMatrix*viewMatrix*w;
       }`,
-    fragmentShader: `precision highp float; in vec3 vW; in vec3 vN; in vec2 vUv; in vec3 vL; in vec3 vEye; in vec3 vLocalNormal; out vec4 o;
+    fragmentShader: `precision highp float; in vec3 vW; in vec3 vN; in vec2 vUv; in vec3 vL; in vec3 vEye; in vec3 vLocalNormal; flat in float kind; out vec4 o;
       ${SURFACE_SAMPLING}
       uniform sampler2D uCracks, uGround;
       uniform vec3 uMap;
@@ -339,13 +339,12 @@ function glassMaterial(envCube, dirt, sunDirection) {
         vec3 reflected = reflect(normalize(vL - vEye), localN);
         // The forward pane has a dedicated perspective view. Other panes
         // see the opposite windows above the dark sill.
-        float front = step(0.9999,abs(dot(localN,vec3(0.,-uPane.w,uPane.z))));
+        float front = step(1.5,kind);
         vec2 st = vec2(0.5-vL.x/uPane.x,(vL.y-uPane.y)*uInvRise);
         float openView = smoothstep(-0.48,0.08,reflected.y+0.2*(vL.y-1.2));
         vec3 sideLight = mix(vec3(0.014,0.011,0.008),env,0.24+openView*0.73);
         // Stable projection in the aircraft frame avoids sliding dirt on turns.
-        vec3 ax = abs(localN);
-        vec2 duv = ax.x > ax.y && ax.x > ax.z ? vL.zy : (ax.y > ax.z ? vL.xz : vL.xy);
+        vec2 duv = kind < 0.5 ? vL.zy : (kind < 1.5 ? vL.xz : vL.xy);
         vec3 d1 = sampleSurface(uDirt, duv*0.85).rgb, d2 = sampleSurface(uDirt, duv*2.7 + 0.31).rgb;
         float edge = min(min(vUv.x, 1.0 - vUv.x), min(vUv.y, 1.0 - vUv.y));
         float seal = 1.0 - smoothstep(0.005, 0.092, edge + d1.r*0.045);
@@ -459,7 +458,7 @@ export function buildAircraft(renderer, envCube, quality, sunDirection) {
     // Side glazing spans several polygons without a seal at the joins.
     // Dirt is projected in cabin space. UV edges only drive seals and cracks.
     const side = pts.every(p => p.x * pts[0].x > 0);
-    glassPts.push({ pts, smoothSide: side && !gasket, uvs: side && !gasket ? pts.map(() => [0.5, 0.5]) : uvs });
+    glassPts.push({ pts, side, smoothSide: side && !gasket, uvs: side && !gasket ? pts.map(() => [0.5, 0.5]) : uvs });
     // rubber gasket just inside the frame line
     if (!gasket) return;
     const cen = v3(0, 0, 0); pts.forEach((p) => cen.add(p)); cen.multiplyScalar(1 / pts.length);
@@ -499,7 +498,9 @@ export function buildAircraft(renderer, envCube, quality, sunDirection) {
     for (let i = 0; i < 3; i++) {
       const A = RINGS[i], B = RINGS[i + 1], open = i >= 1;
       pane([P(A, 'a', s), P(B, 'a', s), P(B, 'b', s), P(A, 'b', s)], !open);
-      pane([P(A, 'b', s), P(B, 'b', s), P(B, 'c', s), P(A, 'c', s)], !open);
+      // The diagonal from the shoulder to the chine must be an actual
+      // triangle edge or the bent quad can pass through its brace.
+      pane([P(A, 'c', s), P(A, 'b', s), P(B, 'b', s), P(B, 'c', s)], !open);
       strut(P(A, 'a', s), P(B, 'a', s), 0.056, 0.05); strut(P(A, 'c', s), P(B, 'c', s), 0.062, 0.052);
       if (!open) strut(P(A, 'b', s), P(B, 'b', s));
     }
@@ -516,7 +517,9 @@ export function buildAircraft(renderer, envCube, quality, sunDirection) {
       kit.beam('hullDark',a.clone().add(v3(0,-0.11,0)),b.clone().add(v3(0,-0.11,0)),0.064,0.10,v3(s,0,0),0.01);
     }
     // quarter panes between the last ring and the pillar
-    pane([P(R3, 'a', s), lo, hi, P(R3, 'b', s)], false);
+    // Follow the chine all the way to the lower windshield corner.
+    pane([P(R3, 'a', s), lo, P(R3, 'b', s)], false);
+    pane([P(R3, 'b', s), lo, hi], false);
     pane([P(R3, 'b', s), hi, P(R3, 'c', s)], false);
     // A low sill joins the nose and side glass, leaving the upper quarters open.
     const sill = [P(RINGS[1], 'a', s), P(RINGS[2], 'a', s), P(R3, 'a', s), lo];
@@ -544,13 +547,20 @@ export function buildAircraft(renderer, envCube, quality, sunDirection) {
     for (const r of [RINGS[0], RINGS[1]]) { strut(P(r, 'a', s), P(r, 'b', s), HV, HH); strut(P(r, 'b', s), P(r, 'c', s), HV, HH); for (const key of ['a', 'b', 'c']) node(P(r, key, s)); }
     node(hi); node(lo); node(P(R3, 'c', s)); node(P(R3, 'a', s));
   }
-  // roof lights and the windscreen itself
-  // A single roof pane keeps both the overhead sightline and the seal continuous.
-  pane([P(RINGS[1], 'c', -1), P(RINGS[1], 'c', 1), v3(NOSE.hi[0], NOSE.hi[1], NOSE.brow), v3(-NOSE.hi[0], NOSE.hi[1], NOSE.brow)], false);
-  pane([v3(-NOSE.lo[0], NOSE.lo[1], NOSE.z), v3(NOSE.lo[0], NOSE.lo[1], NOSE.z), v3(NOSE.hi[0], NOSE.hi[1], NOSE.brow), v3(-NOSE.hi[0], NOSE.hi[1], NOSE.brow)], false);
-  for (const r of [RINGS[0], RINGS[1]]) strut(P(r, 'c', -1), P(r, 'c', 1), 0.135, 0.092);
+  // The roof shares every rail vertex with the side panes. One continuous
+  // UV field and shared roof normals keep intermediate stations frameless.
   const browL = v3(-NOSE.hi[0], NOSE.hi[1], NOSE.brow);
   const browR = v3(NOSE.hi[0], NOSE.hi[1], NOSE.brow);
+  const roof = RINGS.slice(1).map(r => [P(r,'c',-1),P(r,'c',1)]);
+  roof.push([browL,browR]);
+  for (let i=1;i<roof.length;i++) {
+    const [l,r] = roof[i-1], [nextL,nextR] = roof[i];
+    const pts = [l,r,nextR,nextL];
+    const uvs = pts.map(p => [p.x<0 ? 0 : 1,(p.z-roof[0][0].z)/(NOSE.brow-roof[0][0].z)]);
+    glassPts.push({ pts, uvs, roofPane:true });
+  }
+  pane([v3(-NOSE.lo[0], NOSE.lo[1], NOSE.z), v3(NOSE.lo[0], NOSE.lo[1], NOSE.z), browR, browL], false);
+  for (const r of [RINGS[0], RINGS[1]]) strut(P(r, 'c', -1), P(r, 'c', 1), 0.135, 0.092);
   strut(browL, browR, 0.042, 0.038);
   kit.beam('trim', browL.clone().add(v3(0.017, -0.027, 0.036)),
     browR.clone().add(v3(-0.017, -0.027, 0.036)), 0.015, 0.011, v3(0, 0, 1), 0.003);
@@ -1122,28 +1132,35 @@ export function buildAircraft(renderer, envCube, quality, sunDirection) {
 
   // glass panes as one mesh
   {
-    const Pp = [], Nn = [], Uu = [];
+    const Pp = [], Nn = [], Uu = [], kinds = [];
     // Blend the side glazing across the unframed bends. Join only
     // coincident points between the frame rails, preserving the flat windshield.
     const normals = new Map();
-    const key = p => p.toArray().join(',');
-    for (const { pts, smoothSide } of glassPts) {
-      if (!smoothSide) continue;
+    const key = (p, roofPane) => (roofPane ? 'roof' : 'side') + p.toArray().join(',');
+    for (const { pts, smoothSide, roofPane } of glassPts) {
+      if (!smoothSide && !roofPane) continue;
       const n = pts[1].clone().sub(pts[0]).cross(pts.at(-1).clone().sub(pts[0])).normalize();
-      if (n.x*pts[0].x < 0) n.negate();
+      if (roofPane ? n.y < 0 : n.x*pts[0].x < 0) n.negate();
       for (const p of pts) {
-        const k = key(p);
+        const k = key(p,roofPane);
         if (!normals.has(k)) normals.set(k,v3(0,0,0));
         normals.get(k).add(n);
       }
     }
     for (const n of normals.values()) n.normalize();
-    for (const { pts, uvs, smoothSide } of glassPts) {
+    for (const { pts, uvs, side, smoothSide, roofPane } of glassPts) {
       const n = new THREE.Vector3().subVectors(pts[1], pts[0]).cross(new THREE.Vector3().subVectors(pts[pts.length - 1], pts[0])).normalize();
       const order = pts.length === 4 ? [0, 1, 2, 0, 2, 3] : [0, 1, 2];
-      for (const i of order) { Pp.push(pts[i].x, pts[i].y, pts[i].z); const normal = smoothSide ? normals.get(key(pts[i])) : n; Nn.push(normal.x,normal.y,normal.z); Uu.push(uvs[i][0], uvs[i][1]); }
+      for (const i of order) {
+        const normal = smoothSide || roofPane ? normals.get(key(pts[i],roofPane)) : n;
+        kinds.push(side ? 0 : roofPane ? 1 : 2);
+        Pp.push(pts[i].x, pts[i].y, pts[i].z);
+        Nn.push(normal.x, normal.y, normal.z);
+        Uu.push(uvs[i][0], uvs[i][1]);
+      }
     }
     const g = new THREE.BufferGeometry();
+    g.setAttribute('paneKind',new THREE.Float32BufferAttribute(kinds,1));
     g.setAttribute('position', new THREE.Float32BufferAttribute(Pp, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(Nn, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(Uu, 2));
     const glass = new THREE.Mesh(g, glassMat); glass.renderOrder = 5; body.add(glass);
   }

@@ -25,7 +25,7 @@ jobs:
           import { writeFileSync } from 'node:fs';
           const browser = await chromium.launch({args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
           try {
-            const page = await browser.newPage({viewport:{width:390,height:660}, deviceScaleFactor:1.5,hasTouch:true, isMobile:true});
+            const page = await browser.newPage({viewport:{width:390,height:660}, deviceScaleFactor:1.2,hasTouch:true, isMobile:true});
             const errors = [];
             page.on('pageerror', e => errors.push(e.message));
             page.on('console', m => { if (/Shader Error|VALIDATE_STATUS false/.test(m.text())) errors.push(m.text()); });
@@ -37,7 +37,7 @@ jobs:
             for (const name of ['pilot','side','bank','glint','third']) {
               await page.evaluate(name => {
                 if (name==='third') {__combat.flight.crash(); __step(1);}
-                __shot({view:'cockpit',frames:1,...(name==='side'?{pos:[275,388,435],yaw:0.596}:name==='bank'?{pos:[275,388,435],yaw:1.22,roll:0.42}:name==='glint'?{pos:[275,460,435],yaw:1.85,roll:0.28,pitch:0.10}:{})});
+                __shot({view:'cockpit',frames:1,...(name==='side'?{pos:[275,388,435],yaw:0.596,lookYaw:0.72,lookPitch:0.36}:name==='bank'?{pos:[275,388,435],yaw:1.22,roll:0.42}:name==='glint'?{pos:[275,460,435],yaw:1.85,roll:0.28,pitch:0.10}:{})});
               },name);
               await page.screenshot({path:name+'.jpg',quality:94});
             }
