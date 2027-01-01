@@ -8,14 +8,17 @@ import { SURFACE_SAMPLING } from './surface-sampling.js';
 const BODY_OFFSET = v3(0, -1.0, -3.0);
 export const EYE_LOCAL = v3(0, 1.495, -0.26).add(BODY_OFFSET);
 
+const NOSE = { z: -3.32, brow: -1.85, lo: [0.32, 0.175], hi: [0.53, 2.095], k: [0.25, 0.015] };
+// Keep the glass and both rails on the same plane between the shoulder
+// hoop and header. The rails taper in width only, avoiding a grazing crease.
+const roofHeight = z => THREE.MathUtils.lerp(2.04, NOSE.hi[1], (z+0.45)/(NOSE.brow+0.45));
 const RINGS = [
   { z: 1.0, a: [1.22, 0.52], b: [1.20, 1.50], c: [0.62, 1.92], ch: [1.12, 0.12], k: [0.55, -0.30], fl: 1.02 },
   { z: -0.45, a: [0.88, 0.23], b: [1.17, 1.41], c: [0.74, 2.04], ch: [0.84, 0.10], k: [0.51, -0.30], fl: 0.77 },
-  { z: -1.65, a: [0.695, 0.17], b: [1.023, 1.02], c: [0.71, 2.018], roof: -1.08, ch: [0.68, 0.105], k: [0.36, -0.23], fl: 0.64 },
-  { z: -2.59, a: [0.46, 0.15], b: [0.802, 0.66], c: [0.69, 2.003], roof: -1.52, cheek: -2.31, ch: [0.425, 0.09], k: [0.25, -0.14], fl: 0.405 },
+  { z: -1.65, a: [0.695, 0.17], b: [1.023, 1.02], c: [0.71, roofHeight(-1.08)], roof: -1.08, ch: [0.68, 0.105], k: [0.36, -0.23], fl: 0.64 },
+  { z: -2.59, a: [0.46, 0.15], b: [0.802, 0.66], c: [0.69, roofHeight(-1.52)], roof: -1.52, cheek: -2.31, ch: [0.425, 0.09], k: [0.25, -0.14], fl: 0.405 },
 ];
 const INSTRUMENT = { y: 0.66, z: -1.30, scale: 0.69 };
-const NOSE = { z: -3.32, brow: -1.85, lo: [0.32, 0.175], hi: [0.53, 2.095], k: [0.25, 0.015] };
 const P = (r, key, s = 1) => v3(r[key][0] * s, r[key][1], (key === "c" ? r.roof : key === "b" ? r.cheek : null) ?? r.z);
 
 function loadSet(loader, name, aniso) {
