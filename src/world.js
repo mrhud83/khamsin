@@ -633,8 +633,8 @@ void main(){
   // each face. Use world metres for their scale on the sloping aprons.
   vec2 quarry = surf + 13.0 * vec2(sediment,runoff) + vec2(0.31*y,0.09*u);
   float crust = sampleSurface(uStoneC,quarry/76.0).g;
-  float mottling = vnoise(quarry/vec2(47.0,26.0))*0.62 + crust*0.38;
-  float lime = vnoise(quarry/15.0 + 3.2*crust);
+  float mottling = vnoise(quarry/vec2(15.0,9.0))*0.62 + crust*0.38;
+  float lime = vnoise(quarry/6.5 + 1.7*crust);
   float chalk = smoothstep(0.45,0.63,mottling*0.69+lime*0.31)*weathering;
   float cutStone = (sediment-0.5)*0.39 + (crust-0.28)*0.41;
   float blockRelief = (-0.09*groove - 0.085*spall - 0.08*cavities)*fineStone
@@ -649,8 +649,14 @@ void main(){
   float mineral = vnoise(vec2(u/21.0, y/14.0)) * 0.66 + m1*0.34;
   float patina = smoothstep(0.43, 0.68, mineral + (base2.r - 0.5)*0.19);
   alb = mix(alb, alb*0.42 + vec3(0.30, 0.285, 0.247), patina*(0.29 - isTown*0.23)*(1.0 - isFin*0.62));
-  alb = mix(alb,alb*0.44+vec3(0.407,0.386,0.337),chalk*0.94);
-  alb *= 1.0 - 0.21*weathering*(1.0-smoothstep(0.14,0.42,mottling));
+  alb = mix(alb,alb*0.62+vec3(0.245,0.237,0.21),chalk*0.61);
+  alb *= 1.0 - 0.13*weathering*(1.0-smoothstep(0.14,0.42,mottling));
+  // Pale limestone faces with a dry broken crust. Keep exposed expanses
+  // largely quiet so that the deep reveals carry the contrast.
+  float shield = weathering*smoothstep(0.29,0.56,Ng.y);
+  vec3 limeBody = vec3(0.386,0.35,0.276)*(0.87+0.19*runoff+0.12*crust);
+  alb = mix(alb, limeBody, shield*0.42);
+  alb *= 1.0 + shield*(0.19*(skin-0.5)+0.24*(crust-0.34)-0.14*spall*jn);
   // grime: dark runs down the walls, heaviest where the sky is hidden
   float sn = sampleSurface(uConM, vec2(u/19.0, y/310.0 + rnd)).r;
   float sn2 = sampleSurface(uConM, vec2(u/3.7, y/120.0)).g;
