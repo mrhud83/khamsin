@@ -21,14 +21,40 @@
       <div><b>Space · X</b><span>climb / descend</span></div>
       <div><b>Shift</b><span>fold wings and dash</span></div>
       <div><b>Mouse</b><span>look around (click first)</span></div>
-      <div><b>C</b><span>cockpit / outside view</span></div>
+      <div><b>C · G</b><span>cycle camera / scene controls</span></div>
       <div><b>F · R · T · H</b><span>look ahead, restart, stabiliser, hints</span></div>
     </div>
     <div id="loading"><div class="track"><div id="bar"></div></div><p id="stage">Starting</p></div>
     <button id="begin" class="hide">Take the controls</button>
   </div>
 </div>
-<div id="hud" class="hide">W S pitch · A D bank · Q E turn · Space / X climb, descend · Shift dash · C view · H hide</div>
+<div id="hud" class="hide">W S pitch · A D bank · Q E turn · Space / X climb, descend · Shift dash · C camera · G scene · H hide</div>
+<div id="scene-controls" class="hide">
+  <button id="scene-toggle" type="button" aria-expanded="false" aria-controls="scene-panel">Scene</button>
+  <section id="scene-panel" aria-label="Scene controls" hidden>
+    <label class="scene-select" for="scene-time">Time of day</label>
+    <select id="scene-time">
+      <option value="dawn">Dawn</option>
+      <option value="noon">Midday</option>
+      <option value="afternoon">Late afternoon</option>
+      <option value="sunset" selected>Golden hour</option>
+      <option value="dusk">After sunset</option>
+    </select>
+    <div class="scene-readout"><label for="scene-dust">Dust</label><output id="scene-dust-value" for="scene-dust">100%</output></div>
+    <input id="scene-dust" type="range" min="0" max="200" step="5" value="100">
+    <div class="scene-readout"><label for="scene-exposure">Exposure</label><output id="scene-exposure-value" for="scene-exposure">0.0 EV</output></div>
+    <input id="scene-exposure" type="range" min="-2" max="2" step="0.1" value="0">
+    <label class="scene-select" for="scene-camera">Camera</label>
+    <select id="scene-camera">
+      <option value="cockpit">Cockpit</option>
+      <option value="chase">Chase</option>
+      <option value="wing">Side tracking</option>
+      <option value="front">Head-on tracking</option>
+      <option value="high">High wide</option>
+    </select>
+    <button id="scene-reset" type="button">Reset scene</button>
+  </section>
+</div>
 <div id="touchui">
   <div id="stick"><div id="knob"></div></div>
   <div id="btns"><button id="bView">View</button><button id="bBoost">Dash</button><button id="bUp">Up</button><button id="bDown">Down</button></div>
@@ -36,3 +62,4 @@
 <script type="module" src="./src/main.js"></script>
 </body>
 </html>
+
